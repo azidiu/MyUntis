@@ -1,0 +1,528 @@
+{
+  "titel": "Digitales Register – BBZ \"Chr. J. Tschuggmall\" Brixen",
+  "hinweis": "Fast-Dubletten mit unterschiedlichen URLs/Zielgruppen sind im Titel mit '– Version Eltern/Schüler' bzw. '– Version Arbeitgeber/Lehrlinge' gekennzeichnet. Echte URL-Duplikate sind nur einmal enthalten.",
+  "start": [
+    {
+      "titel": "Homepage",
+      "link": "https://www.tschuggmall.berufsschule.it/de/home/",
+      "tags": ["Webseite", "beide"]
+    }
+  ],
+  "kategorien": [
+    {
+      "titel": "Formulare & Anträge",
+      "links": [
+        {
+          "titel": "Antrag auf Gleichstellung eines Berufsfachschul-Abschlusses mit dem Lehrabschluss – Version Eltern/Schüler",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/d64ad450-5aa1-4e90-87e8-daf65690e848/240430_Gleichstellung%20BFS-Abschluss_dt_beschreib.%20PDF.pdf",
+          "tags": ["Formular", "PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Antrag auf Gleichstellung eines Berufsfachschul-Abschlusses mit dem Lehrabschluss – Version Arbeitgeber/Lehrlinge",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/7e6222fd-5ddf-41d5-a143-b431096e1f07/F_240430_Gleichstellung%20BFS-Abschluss_dt_beschreib.%20PDF.pdf",
+          "tags": ["Formular", "PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Protokoll der Klassensitzung (beschreibbar)",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/516b1b1f-04a7-415d-85da-8a8c567e16ea/Protokoll%20beschreibbar.pdf",
+          "tags": ["Formular", "PDF", "beide"]
+        },
+        {
+          "titel": "Ansuchen um eine Klassensitzung (beschreibbar)",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/a86f14f5-4e0e-4e89-971d-9e7d181c7000/Ansuchen%20Klassensitzung_beschreibbar.pdf",
+          "tags": ["Formular", "PDF", "beide"]
+        },
+        {
+          "titel": "Ansuchen Gastschüler / domanda alunni ospiti",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/f29e2254-28a5-4487-8cff-600202b7f525/Ansuchen%20Gastsch%C3%BCler_domanda%20alunni%20ospiti.pdf",
+          "tags": ["Formular", "PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Formulare (Übersichtsseite)",
+          "link": "https://www.tschuggmall.berufsschule.it/de/formulare",
+          "tags": ["Webseite", "beide"]
+        }
+      ]
+    },
+    {
+      "titel": "Elterninformationen & Schuljahr 2026/27",
+      "links": [
+        {
+          "titel": "Informationen für das Schuljahr 2026/27",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/a99ed867-e3a5-483d-a2f8-4b8e9bea7cd4/Informationen%20Schuljahr%2026-27%20BFS-BGS.pdf",
+          "tags": ["PDF", "Eltern/Schüler", "2026/27"]
+        },
+        {
+          "titel": "Fragestellungen Schulbeginn",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/806cff32-38aa-4200-b4c7-b84f2c18e756/Fragestellungen%20Schulbeginn.pdf",
+          "tags": ["PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "BGS Elternbrief 2026 2027",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/ec4f16ce-e7e4-4e9f-94f1-62cce6e7810b/BGS%20Elternbrief%202026_2027.pdf",
+          "tags": ["PDF", "Eltern/Schüler", "2026/27"]
+        },
+        {
+          "titel": "Eltern-Schülermitteilung zum Unterrichtsbeginn 2026/27",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/105f361f-6270-47b4-922b-0bf9a2705acc/Elternbrief%20VZS%202026_2027.pdf",
+          "tags": ["PDF", "Eltern/Schüler", "2026/27"]
+        },
+        {
+          "titel": "Studienbeihilfen für Schülerinnen und Schüler",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/8cb5359e-dc04-44f8-94ca-bdd08265d4d5/Info_Studienbeihilfen_Borsedistudio.pdf",
+          "tags": ["PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Merkblatt Tetanusimpfung – Version Eltern/Schüler",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/99da5452-6859-4e90-9d6e-16c0427c6b06/Merkblatt%20Tetanusimpfung.pdf",
+          "tags": ["PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Freier Eintritt in die Südtiroler Landesmuseen ab September 2024 für Schüler:innen und Begleitpersonen",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/7d5cedaa-ba47-4598-bc76-f868ef3dcac7/mitteilung%20kostenfreier%20eintritt%20landesmuseen.pdf",
+          "tags": ["PDF", "Eltern/Schüler"]
+        }
+      ]
+    },
+    {
+      "titel": "Schulorganisation, Regeln & Kalender",
+      "links": [
+        {
+          "titel": "Schulkalender 2026 - 2027",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/3e6aa27e-ac51-4c96-b274-a11def734bc1/Schulkalender%202026%20-%202027.pdf",
+          "tags": ["PDF", "beide", "2026/27"]
+        },
+        {
+          "titel": "Schulordnung Stand November 2026",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/513a4419-d645-4463-a9b3-d17ec3d4cba5/Schulordnung_Stand%20November%202026.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Schüler- und Schülerinnencharta",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/e9618996-bbe4-4806-8045-4cc3bb5e18bf/2026-Sch%C3%BCler-%20und%20Sch%C3%BClerinnencharta.PDF",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Orientierung für Ausstattung Hardware SJ2026-2027",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/ac656ffe-79ea-439b-9aed-405ced6f8dcc/260522_Orientierung%20f%C3%BCr%20Ausstattung%20Hardware%20SJ2026-2027.pdf",
+          "tags": ["PDF", "Eltern/Schüler", "2026/27"]
+        },
+        {
+          "titel": "Arbeitsmaterialen 2026 2027 Berufsfachschulen und Berufsgrundstufe",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/2c561805-54ed-4def-8768-54ee316d3730/Arbeitsmaterialen%202026_2027%20Berufsfachschulen%20und%20Berufsgrundstufe.pdf",
+          "tags": ["PDF", "Eltern/Schüler", "2026/27"]
+        }
+      ]
+    },
+    {
+      "titel": "Digitale Tools & Anleitungen (WebUntis, Microsoft 365, Entschuldigungen)",
+      "links": [
+        {
+          "titel": "WebUntis Login für Arbeitgeber und Lehrlinge",
+          "link": "https://mese.webuntis.com/WebUntis/?school=lbs-brixen#/basic/login",
+          "tags": ["Webseite", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Anleitung Anmeldung WebUntis",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/4f79e58f-6393-4e4d-b46a-6feb3a48bc1a/221220_Anmeldung%20Webuntis%20Anleitung.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Anleitung zur Einsichtnahme in das Digitale Klassenbuch WebUntis",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/9896cb10-f230-4885-839b-70ba5241dd3f/Anleitung%20zur%20Einsichtnahme%20in%20das%20Digitale%20Klassenbuch%20%20WebUntis.pdf",
+          "tags": ["PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Kurzanleitung Abwesenheiten entschuldigen",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/0ce44920-f02d-48d6-8512-bc92017abdc2/230918_Merkblatt%20Abwesenheiten%20entschuldigen%20Kurzanleitung.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Entschuldigen der Abwesenheiten (Video)",
+          "link": "https://1drv.ms/v/s!AiIfjCJhU603g6pM_N2GpEMxYv8CNg?e=FSZcWl",
+          "tags": ["Video", "beide"]
+        },
+        {
+          "titel": "Anleitung Sprechtag",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/6ad65ebc-91a6-4152-b71a-131e6263c186/Anleitung%20Sprechtag.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Nutzungsvereinbarung digitales Register",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/659b96ae-aa01-4e6e-8bba-7addf8801094/240605_Nutzungsvereinbarung%20digitales%20Register.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Vordruck Snets-Adresse",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/724851a0-f576-433f-97b1-73891968a275/Vordruck%20Snets-Adresse.pdf",
+          "tags": ["Formular", "PDF", "beide"]
+        },
+        {
+          "titel": "Anleitung zur Registrierung der Multi-Faktor-Authentifizierung",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/c73bf217-2968-4d5c-9c01-e1ec942c879f/2023-05-19_Anleitung_MFA-Registrierung.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Anleitung zur Erstanmeldung in Office365",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/77c38ba1-357a-49d3-9cb7-4e53e214ffd8/Anleitung_Erstanmeldung_Office365_ElternSchueler.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Handbuch zur Installation von Microsoft 365",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/383777a3-e370-4c41-b3fc-c5e618fc7ede/200902_Handbuch_Office365_installation_v1.0.pdf",
+          "tags": ["PDF", "beide"]
+        }
+      ]
+    },
+    {
+      "titel": "Verkehr & Fahrtspesen",
+      "links": [
+        {
+          "titel": "südtirolmobil U19 Pass – Flyer für Schulen",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/c4e5af35-dbc9-446b-8243-7388dba4dfdb/260611_Flyer%20U19_Mitteilung%20an%20Schulen_Comunicazione%20alle%20scuole.pdf",
+          "tags": ["PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "südtirolmobil U19 Pass",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/c2f2f48a-5171-4ae6-ab0b-bda1b0dedd42/s%C3%BCdtirolmobil%20U19%20Pass.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Anfrage vorzeitiges Verlassen des Unterrichts aufgrund Verbindungen mit öffentlichen Verkehrsmitteln – Version Eltern/Schüler",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/05ce84d4-b7ad-4cb4-9cb1-df6d8db5af85/230915_Ansuchen%20vorz.%20Verlassen%20Unterricht%20wg.%20%C3%B6ff.%20Verkehrmittel.pdf",
+          "tags": ["Formular", "PDF", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Ansuchen vorz. Verlassen Unterricht wg. öff. Verkehrsmittel – Version Arbeitgeber/Lehrlinge",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/15d15682-caac-47b0-9e1d-f6103ee6d3e9/230908_Ansuchen%20vorz.%20Verlassen%20Unterricht%20wg.%20%C3%B6ff.%20Verkehrmittel.pdf",
+          "tags": ["Formular", "PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Vergütung der Fahrtspesen für Schülerinnen und Schüler Schuljahr 2025/2026",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/093946f0-9fa7-429b-88bf-3d026f80446e/RS%20Fahrtspesen%20SJ%202025_2026.pdf",
+          "tags": ["PDF", "Eltern/Schüler", "2025/26"]
+        },
+        {
+          "titel": "Eigener Schülerverkehrsdienst 2026/27",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/eigener-schulerverkehrsdienst-2026-27",
+          "tags": ["Webseite", "Eltern/Schüler", "2026/27"]
+        }
+      ]
+    },
+    {
+      "titel": "Dienste & Rund um die Schule",
+      "links": [
+        {
+          "titel": "Einschreibungen",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/einschreibungen",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Mensa",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/mensa",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Einschreibung zur Mensa",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/d44f5cf3-4e7c-49cf-85b6-8d8ce72bbee6/2026%20Vorgangsweise%20Onlineeinschreibung%20Mensa_B103097789.pdf",
+          "tags": ["PDF", "beide", "2026/27"]
+        },
+        {
+          "titel": "Schließfachmiete",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/schliessfachmiete",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Miete von Schließfächern SJ 2026 2027",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/5f2dc30c-9f71-40eb-abea-8f5991312376/Miete%20von%20Schlie%C3%9Ff%C3%A4chern%20SJ%202026_2027.pdf",
+          "tags": ["PDF", "beide", "2026/27"]
+        },
+        {
+          "titel": "Liste der Zimmervermietungen",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/8d4503f8-f07d-48d5-9bdb-c71d2521d5fe/Liste%20der%20Zimmervermietungen.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Schulsozialpädagogische Unterstützung",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/schulsozialpadagogische-unterstutzung",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Sprechstunden",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/bibliothek",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Vorbereitungslehrgang Aufnahme in das maturaführende 5. Jahr",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/vorbereitungslehrgang-aufnahme-in-das-maturafuhrende-5-jahr",
+          "tags": ["Webseite", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Job und Lehrstellenbörse",
+          "link": "https://www.tschuggmall.berufsschule.it/de/dienste/job-und-lehrstellenborse",
+          "tags": ["Webseite", "beide"]
+        }
+      ]
+    },
+    {
+      "titel": "Arbeitgeber & Lehrlinge (Lehrlingsunterricht, Blocktermine, Bücherlisten)",
+      "links": [
+        {
+          "titel": "Termine Blockunterricht KFZ-Mechatronik Schuljahr 2026/27",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/ffb2ff61-2901-4101-9e3c-4656e3568db9/2611_%C3%9Cbersicht%20Termine_KFZ_26-27.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Termine Blockunterricht Metall Gemischt Schuljahr 2026/27",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/e02b6191-f207-4735-9b6c-b43418ee6b92/2511_%C3%9Cbersicht%20Termine_MG_26-27.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Termine Blockunterricht Bau- und Galanteriespengler Schuljahr 2026/27",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/7a1fa14b-65b3-4cf5-bba5-fd1d9e9321e7/2511_%C3%9Cbersicht%20Termine_SPNG_26-27.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Termine Tischler Schuljahr 2026/27",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/267bb463-91b4-41ee-9bb1-1d749e9cb733/260311_LL_Tischler_26-27.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Termine Verkauf Schuljahr 2026/27",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/c9a04533-695b-4569-a036-68421b75bd28/260311_LL_Einzelhandelskaufleute_26-27.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Termine Blockunterricht Schuljahr 2025/26 (Stand 20.03.25)",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/d14ffe5b-942f-4b9a-8d4d-e61f5c83f473/241025_Blockunterrichts%C3%BCbersicht%202025-26.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2025/26"]
+        },
+        {
+          "titel": "Schulkalender Tischler Schuljahr 2025/26 (Stand 09.04.25)",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/93987d54-8548-4080-b676-bd39c6e431af/250325_LL_Tischler_25-26.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2025/26"]
+        },
+        {
+          "titel": "Schulkalender Verkäufer Schuljahr 2025/26 (Stand 25.03.25)",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/c2bf0f46-02f8-46d2-b9dc-bccae0585fb9/250325_LL_Verkauf_25-26.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2025/26"]
+        },
+        {
+          "titel": "Bücherliste 26/27 Bau- und Galanteriespengler",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/f7e7aa77-447b-484a-9b19-17b5e2aa5dab/26_27_Bau-%20und%20Galanteriespengler.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Bücherliste 26/27 KFZ-Mechatroniker",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/a72e4422-da7e-4b3f-8a6e-a4ad784df3e7/26_27_KFZ-Mechatroniker.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Bücherliste 26/27 Metall gemischt",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/75249cdc-1893-4d2f-80aa-04a2506bbccf/26_27_Metall%20gemischt.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Bücherliste 26/27 Tischler",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/01304cd3-3187-48cb-9830-5f83b81b41f2/26_27_Tischler.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Bücherliste 26/27 Einzelhandelskaufleute",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/8bab4c63-63e9-4c3d-8f04-97d64b9da7bc/26_27_Verk%C3%A4ufer.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026/27"]
+        },
+        {
+          "titel": "Merkblatt Tetanusimpfung – Version Arbeitgeber/Lehrlinge",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/36bfa2ec-0220-4136-be1c-0754a571aff6/250523_Merkblatt%20Tetanusimpfung.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Krankenstand wegen eines Unfalls in der Freizeit",
+          "link": "https://www.tschuggmall.berufsschule.it/de/krankenstand-wegen-eines-unfalls-in-der-freizeit",
+          "tags": ["Webseite", "Arbeitgeber/Lehrlinge"]
+        }
+      ]
+    },
+    {
+      "titel": "Lehrabschlussprüfungen",
+      "links": [
+        {
+          "titel": "Zulassung zur Lehrabschlussprüfung – Übersicht",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/b0b9ef3b-567d-45fb-a2ca-7b1e32ba4651/250526_Zulassung%20zur%20Lehrabschlusspr%C3%BCfung_%C3%9Cbersicht.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Prüfungsübersicht Lehrabschlussprüfungen 2026 (Stand 13.03.26)",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/91b10041-aae1-491c-a058-955e3e5af467/260121_Pr%C3%BCfungs%C3%BCbersicht%20der%20Lehrlingsklassen%2025-26.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2026"]
+        },
+        {
+          "titel": "Prüfungssituationsbeschreibung Bau- und Galanteriespengler/innen 2025/26",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/f93e325c-a147-4a5d-add3-c3b2bbcbf313/Pr%C3%BCfungssituationsbeschreibung%20Mai%202026.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge", "2025/26"]
+        },
+        {
+          "titel": "Prüfungsbeschreibung Gesellenprüfung Maschinenbaumechaniker",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/fe27336c-c0e0-48af-892c-d053c2ba063d/LAP_Maschinenbaumechaniker.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Prüfungsbeschreibung Gesellenprüfung Schlosser",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/9fac068a-9fdb-4a5e-a538-2bd075225331/LAP_Schlosser.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Prüfungsbeschreibung Gesellenprüfung Kfz-Mechatroniker",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/e3d50c82-e2dd-409c-bb61-54e94f77d219/Pr%C3%BCfungsbeschreibung%20der%20Gesellenpr%C3%BCfung_Kfz-Mechatroniker.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Prüfungsbeschreibung Gesellenprüfung Tischler",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/6209dbb8-344b-42f6-aa19-0057fce15dff/Pr%C3%BCfungsbeschreibung%20der%20Gesellenpr%C3%BCfung_Tischler.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Prüfungsbeschreibung Gesellenprüfung Einzelhandelskaufleute",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/e2f5a3db-e1d8-4948-b65b-8a07c51cbc50/Pr%C3%BCfungsbeschreibung%20der%20Gesellenpr%C3%BCfung_Verkaeufer.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Ansuchen um Zulassung zur Lehrabschlussprüfung",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/ea1b55ad-b748-4c6e-974b-138f50db99ef/240802_F_Zulassung%20LAP_240619_Lehrlinge_beschr..pdf",
+          "tags": ["Formular", "PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Ansuchen Verkürzung der Lehrzeit",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/c6f499d8-7ec6-4526-aedd-261b8c70d1d9/240802_F_Verk%C3%BCrzung%20Lehrzeit_NEU_beschr..pdf",
+          "tags": ["Formular", "PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Ansuchen um Zulassung zur Lehrabschlussprüfung für Personen mit abgeschlossener berufsbezogener Berufsfachschule",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/ca9086ba-6fca-411f-8e26-316a02a0a710/F_Zulassung%20LAP_abgeschl.%20FS_Befreiung%20FT_250520.pdf",
+          "tags": ["Formular", "PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Ansuchen um Zulassung zur Lehrabschlussprüfung als Privatist:in",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/eb0fde1a-8aca-4ace-bbc3-a06153ddfcc2/240802_F_Zulassung%20LAP_Privatist_240619_beschr..pdf",
+          "tags": ["Formular", "PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Ansuchen um Wiederholung der Lehrabschlussprüfung",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/8e9ebb06-afa6-44e3-b42b-5871c5de9317/240802_Formular_Wiederholung%20Pr%C3%BCfung_beschreib..pdf",
+          "tags": ["Formular", "PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "NACH der Lehrabschlussprüfung – Info für Arbeitgeber",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/95558003-5c06-4123-adc1-59c87e21ccee/Arbeitgeber-Meldung%20ProNotel.pdf",
+          "tags": ["PDF", "Arbeitgeber/Lehrlinge"]
+        },
+        {
+          "titel": "Informationen und Formulare zum Lehrlingswesen, Prüfungen, Anträge (Amt für Lehrlings- und Meisterausbildung)",
+          "link": "https://civis.bz.it/de/dienste/dienst.html?id=1033684",
+          "tags": ["Webseite", "Arbeitgeber/Lehrlinge"]
+        }
+      ]
+    },
+    {
+      "titel": "Bildungsangebote & Lehrberufe",
+      "links": [
+        {
+          "titel": "Übersicht Bildungsangebot Berufsbildungszentrum \"Chr. J. Tschuggmall\" Brixen",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/aeb864db-0876-43ea-8f26-502cadc0f2f1/241105_BILDUNGSANGEBOT%20BERUFSBILDUNGSZENTRUM.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Dreijahresplan BBZ Tschuggmal Stand November 2026",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/1620263f-82e1-408f-99a5-15e6d10fe7eb/Dreijahresplan%20BBZ%20Tschuggmal_Stand%20November_2026.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Grundsatzdokument – Guter Unterricht in der inklusiven Schule",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/5749d9c1-f245-4d1f-8200-35a68f948d07/230213_Grundsatzdokument_Guter_Unterricht_in_der_inklusiven_Schule.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Berufsfachschule",
+          "link": "https://www.lbs-brixen.it/de/berufsfachschulen",
+          "tags": ["Webseite", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Lehre / Berufsgrundstufe",
+          "link": "https://www.lbs-brixen.it/de/berufsgrundstufe-lehre",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Berufliche Weiterbildung",
+          "link": "https://www.lbs-brixen.it/de/weiterbildung",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Berufsfindung und Anlehre",
+          "link": "https://www.lbs-brixen.it/de/berufsfindung-und-anlehre",
+          "tags": ["Webseite", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Spezialisierungsjahr",
+          "link": "https://www.lbs-brixen.it/de/spezialisierungsjahr",
+          "tags": ["Webseite", "Eltern/Schüler"]
+        },
+        {
+          "titel": "5. Jahr und Matura",
+          "link": "https://www.lbs-brixen.it/de/5-jahr-und-matura",
+          "tags": ["Webseite", "Eltern/Schüler"]
+        },
+        {
+          "titel": "Lehrberuf Tischler/Tischlerin",
+          "link": "https://www.lbs-brixen.it/de/lehre-tischler",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Lehrberuf Spengler/Spenglerin (Bau- und Galanteriespengler)",
+          "link": "https://www.lbs-brixen.it/de/lehre-bau-und-galanteriespengler",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Lehrberufe Schlosser/Schlosserin, Maschinenbaumechaniker/in, Schmied/Schmiedin, Werkzeugmacher/in",
+          "link": "https://www.lbs-brixen.it/de/lehre-schlosser-maschinenbaumechaniker-schmied-werkzeugmacher",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Lehrberuf KFZ-Mechatroniker/KFZ-Mechatronikerin",
+          "link": "https://www.lbs-brixen.it/de/lehre-kfz-mechatroniker",
+          "tags": ["Webseite", "beide"]
+        },
+        {
+          "titel": "Lehrberuf Einzelhandelskaufmann/-frau",
+          "link": "https://www.lbs-brixen.it/de/lehre-einzelhandelskaufmann-frau",
+          "tags": ["Webseite", "beide"]
+        }
+      ]
+    },
+    {
+      "titel": "Datenschutz",
+      "links": [
+        {
+          "titel": "Datenschutzerklärung gemäß Art. 13 der Verordnung (EU) 2016/679 für die Verarbeitung personenbezogener Daten",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/0d6382a0-41ad-45bb-a791-b493ba5f6dff/1a_Datenschutzerklaerung_Eltern.pdf",
+          "tags": ["PDF", "beide"]
+        },
+        {
+          "titel": "Information gemäß Artikel 14 der Verordnung (EU) 2016/679",
+          "link": "https://assets-eu-01.kc-usercontent.com/fd266efb-8d1a-01e5-e27f-846e06f97f7b/91061190-25ad-4fb7-b875-cdf8a52252cd/210205-Verarbeitung-personenbezogener-Daten.pdf",
+          "tags": ["PDF", "beide"]
+        }
+      ]
+    },
+    {
+      "titel": "Externe Portale / Ausschreibungen",
+      "links": [
+        {
+          "titel": "Ankäufe / Ausschreibungen (Südtiroler Ausschreibungsportal)",
+          "link": "https://www.ausschreibungen-suedtirol.it/index/index/locale/de_DE",
+          "tags": ["Webseite", "beide"]
+        }
+      ]
+    }
+  ]
+}

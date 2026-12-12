@@ -1,0 +1,8 @@
+{
+  "name": "MyUntis",
+  "description": "Unofficial WebUntis Android client with timetable, homework, grades, exams, mensa menu, class register, and school board.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

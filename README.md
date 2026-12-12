@@ -1,11 +1,16 @@
-<div align="center">
+# MyUntis
 
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
+Eine inoffizielle Android-App für WebUntis, entwickelt mit Kotlin und Jetpack Compose.
 
-  <h1>Built with AI Studio</h2>
+[![Download APK](https://img.shields.io/badge/Download-APK-green?style=for-the-badge&logo=android)](https://github.com/azidiu/MyUntis/releases/download/latest/MyUntis.apk)
 
-  <p>The fastest path from prompt to production with Gemini.</p>
-
-  <a href="https://aistudio.google.com/apps">Start building</a>
-
-</div>
+## Features
+- **Stundenplan** (Tag, Woche, Monat & Homescreen-Widget) mit Offline-Cache und Zeitraster-Berechnung
+- **Nachrichten** von Schule und Direktion inklusive Detailansicht und Anhängen
+- **Noten & Fehlstunden** mit automatischer Stunden-Auswertung anhand des echten Stundenplans
+- **Prüfungen & Klassenbuch**
+- **Aufgaben** mit Abhak-Funktion und Filtern
+- **Schwarzes Brett** zum gemeinsamen Teilen von Aufgaben, Prüfungen und Dateien in der Klasse
+- **Mensa & Schulinformationen** (für unterstützte Schulen, u. a. BBZ „Chr. J. Tschuggmall“ Brixen)
+- **Benachrichtigungen** mit konfigurierbarem Prüfintervall (Vertretungen, Hausaufgaben, Noten, Prüfungen, Nachrichten)
+- **Multi-Account-Unterstützung**, getrennte Fachfarben pro Account & Schuljahr, Dark Mode und responsive **Tablet-Ansicht**
