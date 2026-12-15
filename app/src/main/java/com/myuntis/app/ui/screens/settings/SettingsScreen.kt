@@ -248,6 +248,7 @@ fun SettingsScreen(
                 AppVersionSection(
                     state = appUpdate,
                     onDownloadClick = { runCatching { uriHandler.openUri(appUpdate.downloadUrl) } },
+                    onOpenReleaseClick = { runCatching { uriHandler.openUri(appUpdate.releasePageUrl) } },
                     onCheckClick = viewModel::checkForAppUpdates
                 )
 
@@ -311,6 +312,7 @@ fun SettingsScreen(
                     AppVersionSection(
                         state = appUpdate,
                         onDownloadClick = { runCatching { uriHandler.openUri(appUpdate.downloadUrl) } },
+                        onOpenReleaseClick = { runCatching { uriHandler.openUri(appUpdate.releasePageUrl) } },
                         onCheckClick = viewModel::checkForAppUpdates
                     )
                 }
@@ -360,6 +362,7 @@ fun SettingsScreen(
 private fun AppVersionSection(
     state: AppUpdateState,
     onDownloadClick: () -> Unit,
+    onOpenReleaseClick: () -> Unit,
     onCheckClick: () -> Unit
 ) {
     val containerColor = if (state.updateAvailable) {
@@ -459,8 +462,14 @@ private fun AppVersionSection(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
-                    horizontalArrangement = Arrangement.End
+                    horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End)
                 ) {
+                    OutlinedButton(
+                        onClick = onOpenReleaseClick,
+                        modifier = Modifier.testTag("settings_update_release")
+                    ) {
+                        Text("Release")
+                    }
                     Button(
                         onClick = onDownloadClick,
                         colors = ButtonDefaults.buttonColors(containerColor = UpdateAlert),
@@ -472,7 +481,7 @@ private fun AppVersionSection(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(6.dp))
-                        Text("Herunterladen")
+                        Text("Neue Version herunterladen")
                     }
                 }
             }

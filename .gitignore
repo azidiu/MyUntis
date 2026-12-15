@@ -19,6 +19,10 @@ keystore.properties
 app/build/
 build/
 
+# AI Studio temporary chat uploads
+public/assets/aistudio/
+public/
+
 # OS
 .DS_Store
 Thumbs.db
