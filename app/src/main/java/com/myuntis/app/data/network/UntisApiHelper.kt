@@ -1,6 +1,8 @@
 package com.myuntis.app.data.network
 
 import com.myuntis.app.data.network.model.*
+import com.myuntis.app.domain.model.MessageAttachment
+import com.myuntis.app.domain.model.MessageAttachmentKind
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.format.DateTimeFormatter
@@ -70,6 +72,63 @@ object UntisApiHelper {
     fun buildMessageDetailUrl(server: String, messageId: Int): String {
         val host = server.trim().lowercase().removeSuffix(".webuntis.com")
         return "https://$host.webuntis.com/WebUntis/api/rest/view/v1/messages/$messageId"
+    }
+
+    fun buildWebUntisMessagesPageUrl(server: String): String {
+        val host = server.trim().lowercase().removeSuffix(".webuntis.com")
+        return "https://$host.webuntis.com/WebUntis/#/basic/messages"
+    }
+
+    fun buildAttachmentStorageUrl(server: String, attachmentId: String): String {
+        val host = server.trim().lowercase().removeSuffix(".webuntis.com")
+        val encId = URLEncoder.encode(attachmentId.trim(), "UTF-8")
+        return "https://$host.webuntis.com/WebUntis/api/rest/view/v1/messages/$encId/attachmentstorageurl"
+    }
+
+    fun buildMessageAttachmentUrls(
+        server: String,
+        messageId: Int,
+        att: MessageAttachment
+    ): List<String> {
+        val host = server.trim().lowercase().removeSuffix(".webuntis.com")
+        val base = "https://$host.webuntis.com"
+        val effectiveMsgId = if (att.messageId > 0) att.messageId else messageId
+        val urls = LinkedHashSet<String>()
+
+        att.downloadUrl?.trim()?.takeIf { it.isNotBlank() }?.let { raw ->
+            val resolved = when {
+                raw.startsWith("http://", ignoreCase = true) ||
+                    raw.startsWith("https://", ignoreCase = true) -> raw
+                raw.startsWith("/") -> "$base$raw"
+                else -> "$base/WebUntis/${raw.trimStart('/')}"
+            }
+            urls.add(resolved)
+        }
+
+        val attId = att.id.trim()
+        val storageId = att.storageId.trim()
+        val encId = attId.takeIf { it.isNotBlank() }?.let { URLEncoder.encode(it, "UTF-8") }
+        val encStorageId = storageId.takeIf { it.isNotBlank() }?.let { URLEncoder.encode(it, "UTF-8") }
+
+        if (effectiveMsgId > 0 && encId != null) {
+            urls.add("$base/WebUntis/api/rest/view/v1/messages/$effectiveMsgId/attachments/$encId")
+            urls.add("$base/WebUntis/api/rest/view/v1/messages/$effectiveMsgId/attachments/$encId/download")
+        }
+
+        val effectiveStorage = encStorageId ?: if (att.kind == MessageAttachmentKind.STORAGE) encId else null
+        if (effectiveStorage != null) {
+            if (effectiveMsgId > 0) {
+                urls.add("$base/WebUntis/api/rest/view/v1/messages/$effectiveMsgId/storage/attachments/$effectiveStorage")
+            }
+            urls.add("$base/WebUntis/api/rest/view/v1/storage/attachments/$effectiveStorage")
+            urls.add("$base/WebUntis/api/rest/view/v1/files/$effectiveStorage")
+        }
+
+        if (att.kind == MessageAttachmentKind.BLOB && encId != null && effectiveMsgId > 0) {
+            urls.add("$base/WebUntis/api/rest/view/v1/messages/$effectiveMsgId/blob/$encId")
+        }
+
+        return urls.toList()
     }
 
     // ── JSON-RPC Request Builders ─────────────────────────────

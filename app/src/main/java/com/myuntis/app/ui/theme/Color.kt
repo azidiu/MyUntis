@@ -60,6 +60,7 @@ val Orange20 = Color(0xFF4B2400)
 val Orange40 = Color(0xFFE65100)  // WARNING
 val Orange80 = Color(0xFFFFB77C)
 val Orange90 = Color(0xFFFFDCBE)
+val UpdateAlert = Color(0xFFFF5722) // Orange-red update indicator dot & highlight
 
 // ----- NEUTRAL: Blue-Grey -----
 // Used for: Backgrounds, surfaces, dividers

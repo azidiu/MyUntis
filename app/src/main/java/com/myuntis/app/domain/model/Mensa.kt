@@ -3,7 +3,9 @@ package com.myuntis.app.domain.model
 data class MensaDay(
     val name: String,              // "Montag"
     val dish: String,              // "Farfalle ...; Gemüse / Salat; Fruchtjogurt"
-    val allergens: List<String>    // ["A", "G", "D"]
+    val allergens: List<String>,   // ["A", "G", "D"]
+    val bild: String? = null,      // e.g. "Farfalle_mit_Zucchini_und_Lachssauce.jpeg"
+    val imageUrl: String? = null   // e.g. "https://bilder.zidiu1.com/Farfalle_mit_Zucchini_und_Lachssauce.webp?v=a6e74cd4"
 )
 
 data class MensaWeek(val name: String, val days: List<MensaDay>)   // "Woche_1"

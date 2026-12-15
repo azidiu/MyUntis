@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.School
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -73,6 +75,7 @@ import com.myuntis.app.ui.screens.messages.MessagesScreen
 import com.myuntis.app.ui.screens.schoolinfo.SchoolInfoScreen
 import com.myuntis.app.ui.screens.settings.SettingsScreen
 import com.myuntis.app.ui.screens.timetable.TimetableScreen
+import com.myuntis.app.ui.theme.UpdateAlert
 
 @Composable
 fun MainScreen(
@@ -81,6 +84,7 @@ fun MainScreen(
 ) {
     val mainViewModel: MainViewModel = hiltViewModel()
     val tabletFlags by mainViewModel.tabletNavFlags.collectAsStateWithLifecycle()
+    val appUpdateState by mainViewModel.appUpdateState.collectAsStateWithLifecycle()
     val context = LocalContext.current
 
     // App comes back from background → renew session if it is older than 5 min
@@ -171,9 +175,12 @@ fun MainScreen(
                                 onClick  = { smartNavigate(item.screen.route) },
                                 modifier = Modifier.testTag("bottom_nav_${item.screen.route}"),
                                 icon     = {
-                                    Icon(
-                                        imageVector = if (isSelected) item.selectedIcon
-                                        else item.unselectedIcon,
+                                    SettingsNavIcon(
+                                        isSettings = item.screen == Screen.Settings,
+                                        showUpdateBadge = appUpdateState.updateAvailable,
+                                        isSelected = isSelected,
+                                        selectedIcon = item.selectedIcon,
+                                        unselectedIcon = item.unselectedIcon,
                                         contentDescription = item.label
                                     )
                                 },
@@ -238,9 +245,12 @@ fun MainScreen(
                                     onClick  = { smartNavigate(item.screen.route) },
                                     modifier = Modifier.testTag("rail_nav_${item.screen.route}"),
                                     icon     = {
-                                        Icon(
-                                            imageVector = if (isSelected) item.selectedIcon
-                                            else item.unselectedIcon,
+                                        SettingsNavIcon(
+                                            isSettings = item.screen == Screen.Settings,
+                                            showUpdateBadge = appUpdateState.updateAvailable,
+                                            isSelected = isSelected,
+                                            selectedIcon = item.selectedIcon,
+                                            unselectedIcon = item.unselectedIcon,
                                             contentDescription = item.label.replace("\n", " ")
                                         )
                                     },
@@ -295,6 +305,40 @@ fun MainScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+private fun SettingsNavIcon(
+    isSettings: Boolean,
+    showUpdateBadge: Boolean,
+    isSelected: Boolean,
+    selectedIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    unselectedIcon: androidx.compose.ui.graphics.vector.ImageVector,
+    contentDescription: String
+) {
+    val iconVector = if (isSelected) selectedIcon else unselectedIcon
+    if (isSettings && showUpdateBadge) {
+        BadgedBox(
+            badge = {
+                Badge(
+                    containerColor = UpdateAlert,
+                    modifier = Modifier
+                        .size(9.dp)
+                        .testTag("settings_update_badge")
+                )
+            }
+        ) {
+            Icon(
+                imageVector = iconVector,
+                contentDescription = "$contentDescription (Update verfügbar)"
+            )
+        }
+    } else {
+        Icon(
+            imageVector = iconVector,
+            contentDescription = contentDescription
+        )
     }
 }
 

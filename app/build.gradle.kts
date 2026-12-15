@@ -25,6 +25,11 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        val gitCommit = System.getenv("GITHUB_SHA")
+            ?.trim()
+            ?.replace("\"", "")
+            .orEmpty()
+        buildConfigField("String", "GIT_COMMIT", "\"$gitCommit\"")
     }
 
     signingConfigs {

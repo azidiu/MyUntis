@@ -220,9 +220,21 @@ data class ApiMessageSender(
 
 data class ApiMessageAttachment(
     @SerializedName("id") val id: String? = null,
+    @SerializedName("attachmentId") val attachmentId: String? = null,
+    @SerializedName("fileId") val fileId: String? = null,
+    @SerializedName("storageId") val storageId: String? = null,
+    @SerializedName("storageKey") val storageKey: String? = null,
+    @SerializedName("key") val key: String? = null,
     @SerializedName("name") val name: String? = null,
     @SerializedName("fileName") val fileName: String? = null,
-    @SerializedName("downloadUrl") val downloadUrl: String? = null
+    @SerializedName("title") val title: String? = null,
+    @SerializedName("downloadUrl") val downloadUrl: String? = null,
+    @SerializedName("url") val url: String? = null,
+    @SerializedName("href") val href: String? = null,
+    @SerializedName("link") val link: String? = null,
+    @SerializedName("mimeType") val mimeType: String? = null,
+    @SerializedName("contentType") val contentType: String? = null,
+    @SerializedName("size") val size: Long? = null
 )
 
 data class ApiMessageReply(
@@ -235,6 +247,16 @@ data class ApiMessageReply(
 data class ApiMessageConfirmation(
     @SerializedName("confirmedDateTime") val confirmedDateTime: String? = null,
     @SerializedName("isConfirmationRequested") val isConfirmationRequested: Boolean? = null
+)
+
+data class ApiAttachmentStorageHeader(
+    @SerializedName("key") val key: String? = null,
+    @SerializedName("value") val value: String? = null
+)
+
+data class ApiAttachmentStorageUrlResponse(
+    @SerializedName("additionalHeaders") val additionalHeaders: List<ApiAttachmentStorageHeader>? = null,
+    @SerializedName("downloadUrl") val downloadUrl: String? = null
 )
 
 // ----- TIMEGRID -----

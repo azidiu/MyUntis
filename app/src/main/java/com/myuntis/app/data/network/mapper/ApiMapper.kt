@@ -237,19 +237,53 @@ fun ApiMessageItem.toMessage(
     }.getOrNull() ?: LocalDateTime.now()
 
     val mappedAttachments = buildList {
-        attachments.orEmpty().forEach { att ->
-            val fileName = att.name.clean() ?: att.fileName.clean() ?: "Anhang"
-            add(MessageAttachment(id = att.id.clean().orEmpty(), name = fileName, downloadUrl = att.downloadUrl.clean()))
+        fun mapAttachment(
+            att: ApiMessageAttachment,
+            kind: MessageAttachmentKind
+        ): MessageAttachment? {
+            val resolvedId = att.id.clean()
+                ?: att.attachmentId.clean()
+                ?: att.fileId.clean()
+                ?: ""
+            val resolvedStorageId = att.storageId.clean()
+                ?: att.storageKey.clean()
+                ?: att.key.clean()
+                ?: ""
+            val resolvedUrl = att.downloadUrl.clean()
+                ?: att.url.clean()
+                ?: att.href.clean()
+                ?: att.link.clean()
+            val resolvedMime = att.mimeType.clean() ?: att.contentType.clean()
+            val resolvedName = att.name.clean()
+                ?: att.fileName.clean()
+                ?: att.title.clean()
+                ?: resolvedUrl?.substringAfterLast('/')?.substringBefore('?')?.takeIf { it.isNotBlank() }
+                ?: "Anhang"
+
+            if (resolvedId.isBlank() && resolvedStorageId.isBlank() && resolvedUrl.isNullOrBlank()) {
+                return null
+            }
+
+            val resolvedKind = if (
+                att.link.clean() != null || att.href.clean() != null
+            ) MessageAttachmentKind.LINK else kind
+
+            return MessageAttachment(
+                id = resolvedId,
+                storageId = resolvedStorageId,
+                name = resolvedName,
+                downloadUrl = resolvedUrl,
+                mimeType = resolvedMime,
+                size = att.size ?: 0L,
+                kind = resolvedKind,
+                messageId = id
+            )
         }
-        storageAttachments.orEmpty().forEach { att ->
-            val fileName = att.name.clean() ?: att.fileName.clean() ?: "Anhang"
-            add(MessageAttachment(id = att.id.clean().orEmpty(), name = fileName, downloadUrl = att.downloadUrl.clean()))
-        }
-        blobAttachment?.let { att ->
-            val fileName = att.name.clean() ?: att.fileName.clean() ?: "Anhang"
-            add(MessageAttachment(id = att.id.clean().orEmpty(), name = fileName, downloadUrl = att.downloadUrl.clean()))
-        }
-    }
+
+        attachments.orEmpty().mapNotNull { mapAttachment(it, MessageAttachmentKind.FILE) }.forEach(::add)
+        storageAttachments.orEmpty().mapNotNull { mapAttachment(it, MessageAttachmentKind.STORAGE) }.forEach(::add)
+        blobAttachment?.let { mapAttachment(it, MessageAttachmentKind.BLOB) }?.let(::add)
+    }.distinctBy { "${it.id}|${it.storageId}|${it.downloadUrl}|${it.name}" }
 
     val mappedReplies = replyHistory.orEmpty().map { reply ->
         val replyTime = runCatching {

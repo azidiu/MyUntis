@@ -1,5 +1,7 @@
 package com.myuntis.app.ui.screens.messages
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.EaseInOut
@@ -23,6 +25,7 @@ import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.OpenInNew
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -32,6 +35,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
@@ -45,6 +49,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -56,13 +61,19 @@ import com.myuntis.app.data.repository.DataCache
 import com.myuntis.app.data.repository.MessagesRepository
 import com.myuntis.app.data.repository.SessionManager
 import com.myuntis.app.domain.model.Message
+import com.myuntis.app.domain.model.MessageAttachment
+import com.myuntis.app.ui.components.InAppAttachmentViewer
+import com.myuntis.app.ui.components.LoadedPreviewFile
+import com.myuntis.app.ui.components.PreviewItem
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import javax.inject.Inject
 
 // =============================================================
@@ -74,6 +85,18 @@ enum class MessageFilter(val label: String) {
     WITH_ATTACHMENTS("Mit Anhang")
 }
 
+sealed interface MessageScreenEvent {
+    data class OpenInAppViewer(
+        val messageId: Int,
+        val items: List<PreviewItem>,
+        val startIndex: Int,
+        val attachmentsByKey: Map<String, MessageAttachment>
+    ) : MessageScreenEvent
+
+    data class OpenExternalFile(val file: File, val mime: String) : MessageScreenEvent
+    data class OpenBrowserUrl(val url: String) : MessageScreenEvent
+}
+
 data class MessagesUiState(
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
@@ -83,7 +106,9 @@ data class MessagesUiState(
     val detailError: String? = null,
     val filter: MessageFilter = MessageFilter.ALL,
     val searchQuery: String = "",
-    val error: String? = null
+    val error: String? = null,
+    val busyAttachmentKey: String? = null,
+    val snackbarMessage: String? = null
 ) {
     val unreadCount: Int get() = messages.count { !it.isRead }
     val selectedMessage: Message? get() = messages.firstOrNull { it.id == selectedMessageId }
@@ -116,6 +141,11 @@ class MessagesViewModel @Inject constructor(
 
     private val _uiState = MutableStateFlow(MessagesUiState())
     val uiState: StateFlow<MessagesUiState> = _uiState.asStateFlow()
+
+    private val _events = MutableSharedFlow<MessageScreenEvent>(extraBufferCapacity = 1)
+    val events: SharedFlow<MessageScreenEvent> = _events.asSharedFlow()
+
+    private val loadedCache = ConcurrentHashMap<String, LoadedPreviewFile>()
 
     init {
         val cached = cache.get<List<Message>>(CacheKeys.MESSAGES)
@@ -253,6 +283,103 @@ class MessagesViewModel @Inject constructor(
         }
     }
 
+    fun snackbarShown() = _uiState.update { it.copy(snackbarMessage = null) }
+    fun showSnackbar(text: String) = _uiState.update { it.copy(snackbarMessage = text) }
+
+    fun openWebUntisInBrowser() {
+        viewModelScope.launch {
+            _events.emit(MessageScreenEvent.OpenBrowserUrl(repo.getWebUntisMessagesUrl()))
+        }
+    }
+
+    suspend fun loadAttachmentFile(messageId: Int, att: MessageAttachment): LoadedPreviewFile? {
+        val cacheKey = "${messageId}_${att.effectiveKey}"
+        loadedCache[cacheKey]?.takeIf { it.file.exists() && it.file.length() > 0 }?.let { return it }
+        return when (val res = repo.downloadAttachment(messageId, att)) {
+            is NetworkResult.Success -> {
+                val loaded = LoadedPreviewFile(res.data.file, res.data.mime, res.data.name)
+                loadedCache[cacheKey] = loaded
+                loaded
+            }
+            is NetworkResult.Error -> {
+                _uiState.update { it.copy(snackbarMessage = res.message) }
+                null
+            }
+            else -> null
+        }
+    }
+
+    fun openAttachment(message: Message, att: MessageAttachment) {
+        if (att.isExternalWebLink && !att.downloadUrl.isNullOrBlank()) {
+            _events.tryEmit(MessageScreenEvent.OpenBrowserUrl(att.downloadUrl))
+            return
+        }
+        if (_uiState.value.busyAttachmentKey != null) return
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(busyAttachmentKey = att.effectiveKey) }
+            val loaded = loadAttachmentFile(message.id, att)
+            _uiState.update { it.copy(busyAttachmentKey = null) }
+            if (loaded != null) {
+                val canPreview = loaded.resolvedMime.startsWith("image/", ignoreCase = true) ||
+                    loaded.resolvedMime.equals("application/pdf", ignoreCase = true)
+                if (canPreview) {
+                    val fileAtts = message.attachments.filter { !it.isExternalWebLink }
+                    val items = fileAtts.map { a ->
+                        val mime = if (a.effectiveKey == att.effectiveKey) loaded.resolvedMime else a.resolvedMime
+                        PreviewItem(a.effectiveKey, a.name, mime)
+                    }
+                    val startIndex = fileAtts.indexOfFirst { it.effectiveKey == att.effectiveKey }
+                        .coerceAtLeast(0)
+                    _events.emit(
+                        MessageScreenEvent.OpenInAppViewer(
+                            messageId = message.id,
+                            items = items,
+                            startIndex = startIndex,
+                            attachmentsByKey = fileAtts.associateBy { it.effectiveKey }
+                        )
+                    )
+                } else {
+                    _events.emit(MessageScreenEvent.OpenExternalFile(loaded.file, loaded.resolvedMime))
+                }
+            }
+        }
+    }
+
+    fun openAttachmentExternally(messageId: Int, att: MessageAttachment, preloaded: LoadedPreviewFile? = null) {
+        if (att.isExternalWebLink && !att.downloadUrl.isNullOrBlank()) {
+            _events.tryEmit(MessageScreenEvent.OpenBrowserUrl(att.downloadUrl))
+            return
+        }
+        if (_uiState.value.busyAttachmentKey != null && preloaded == null) return
+
+        viewModelScope.launch {
+            if (preloaded == null) _uiState.update { it.copy(busyAttachmentKey = att.effectiveKey) }
+            val loaded = preloaded ?: loadAttachmentFile(messageId, att)
+            _uiState.update { it.copy(busyAttachmentKey = null) }
+            if (loaded != null) {
+                _events.emit(MessageScreenEvent.OpenExternalFile(loaded.file, loaded.resolvedMime))
+            }
+        }
+    }
+
+    fun saveAttachment(messageId: Int, att: MessageAttachment, preloaded: LoadedPreviewFile? = null) {
+        if (_uiState.value.busyAttachmentKey != null && preloaded == null) return
+        viewModelScope.launch {
+            if (preloaded == null) _uiState.update { it.copy(busyAttachmentKey = att.effectiveKey) }
+            val loaded = preloaded ?: loadAttachmentFile(messageId, att)
+            _uiState.update { it.copy(busyAttachmentKey = null) }
+            if (loaded != null) {
+                val err = repo.saveAttachment(
+                    file = loaded.file,
+                    name = loaded.resolvedName.ifBlank { att.name },
+                    mime = loaded.resolvedMime
+                )
+                _uiState.update { it.copy(snackbarMessage = err ?: "Gespeichert in Downloads/MyUntis") }
+            }
+        }
+    }
+
     private fun mergeDetails(fresh: List<Message>, current: List<Message>): List<Message> {
         val currentById = current.associateBy { it.id }
         return fresh.map { msg ->
@@ -280,12 +407,79 @@ fun MessagesScreen(
     viewModel: MessagesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    val uriHandler = LocalUriHandler.current
+    var activeViewer by remember { mutableStateOf<MessageScreenEvent.OpenInAppViewer?>(null) }
+
+    LaunchedEffect(uiState.snackbarMessage) {
+        uiState.snackbarMessage?.let {
+            snackbarHostState.showSnackbar(it)
+            viewModel.snackbarShown()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is MessageScreenEvent.OpenInAppViewer -> activeViewer = event
+                is MessageScreenEvent.OpenBrowserUrl -> {
+                    runCatching { uriHandler.openUri(event.url) }
+                        .onFailure { viewModel.showSnackbar("Link konnte nicht geöffnet werden.") }
+                }
+                is MessageScreenEvent.OpenExternalFile -> {
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            event.file
+                        )
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, event.mime)
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(intent)
+                    }.onFailure { err ->
+                        val msg = if (err is ActivityNotFoundException) {
+                            "Keine App zum Öffnen gefunden."
+                        } else {
+                            "Datei konnte nicht geöffnet werden."
+                        }
+                        viewModel.showSnackbar(msg)
+                    }
+                }
+            }
+        }
+    }
+
+    activeViewer?.let { v ->
+        InAppAttachmentViewer(
+            items = v.items,
+            startIndex = v.startIndex,
+            loadFile = { p ->
+                val att = v.attachmentsByKey[p.id] ?: return@InAppAttachmentViewer null
+                viewModel.loadAttachmentFile(v.messageId, att)
+            },
+            onOpenExternal = { p, loaded ->
+                v.attachmentsByKey[p.id]?.let { att ->
+                    viewModel.openAttachmentExternally(v.messageId, att, loaded)
+                }
+            },
+            onSave = { p, loaded ->
+                v.attachmentsByKey[p.id]?.let { att ->
+                    viewModel.saveAttachment(v.messageId, att, loaded)
+                }
+            },
+            onDismiss = { activeViewer = null }
+        )
+    }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 600.dp
 
         if (isTablet) {
             Scaffold(
+                snackbarHost = { SnackbarHost(snackbarHostState) },
                 topBar = {
                     TopAppBar(
                         title = {
@@ -339,7 +533,11 @@ fun MessagesScreen(
                                 message = selected,
                                 isLoadingDetail = uiState.isLoadingDetail,
                                 detailError = uiState.detailError,
-                                onRetryDetail = { viewModel.selectMessage(selected.id) }
+                                busyAttachmentKey = uiState.busyAttachmentKey,
+                                onRetryDetail = { viewModel.selectMessage(selected.id) },
+                                onOpenAttachment = { att -> viewModel.openAttachment(selected, att) },
+                                onSaveAttachment = { att -> viewModel.saveAttachment(selected.id, att) },
+                                onOpenWebUntis = viewModel::openWebUntisInBrowser
                             )
                         } else {
                             SelectPromptPane()
@@ -352,6 +550,7 @@ fun MessagesScreen(
             if (selected != null) {
                 BackHandler { viewModel.clearSelection() }
                 Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     topBar = {
                         TopAppBar(
                             title = {
@@ -378,12 +577,17 @@ fun MessagesScreen(
                             message = selected,
                             isLoadingDetail = uiState.isLoadingDetail,
                             detailError = uiState.detailError,
-                            onRetryDetail = { viewModel.selectMessage(selected.id) }
+                            busyAttachmentKey = uiState.busyAttachmentKey,
+                            onRetryDetail = { viewModel.selectMessage(selected.id) },
+                            onOpenAttachment = { att -> viewModel.openAttachment(selected, att) },
+                            onSaveAttachment = { att -> viewModel.saveAttachment(selected.id, att) },
+                            onOpenWebUntis = viewModel::openWebUntisInBrowser
                         )
                     }
                 }
             } else {
                 Scaffold(
+                    snackbarHost = { SnackbarHost(snackbarHostState) },
                     topBar = {
                         TopAppBar(
                             title = {
@@ -662,7 +866,11 @@ private fun MessageDetailPane(
     message: Message,
     isLoadingDetail: Boolean,
     detailError: String?,
-    onRetryDetail: () -> Unit
+    busyAttachmentKey: String?,
+    onRetryDetail: () -> Unit,
+    onOpenAttachment: (MessageAttachment) -> Unit,
+    onSaveAttachment: (MessageAttachment) -> Unit,
+    onOpenWebUntis: () -> Unit
 ) {
     val fullDateFmt = remember { DateTimeFormatter.ofPattern("EEEE, dd. MMMM yyyy · HH:mm", Locale.GERMAN) }
     val uriHandler = LocalUriHandler.current
@@ -825,15 +1033,39 @@ private fun MessageDetailPane(
                         )
                     }
                     if (message.attachments.isEmpty()) {
-                        Text(
-                            text = "Diese Mitteilung enthält einen Dateianhang in WebUntis.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
+                        if (!isLoadingDetail) {
+                            Text(
+                                text = "Dieser Anhang kann direkt im WebUntis-Browser geöffnet werden.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            OutlinedButton(
+                                onClick = onOpenWebUntis,
+                                modifier = Modifier.testTag("message_open_webuntis_button")
+                            ) {
+                                Icon(
+                                    Icons.AutoMirrored.Outlined.OpenInNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("In WebUntis öffnen")
+                            }
+                        }
                     } else {
                         message.attachments.forEach { att ->
-                            val hasUrl = !att.downloadUrl.isNullOrBlank() &&
-                                att.downloadUrl.startsWith("http", ignoreCase = true)
+                            val isBusy = busyAttachmentKey == att.effectiveKey
+                            val icon = when {
+                                att.isExternalWebLink -> Icons.Outlined.Link
+                                att.isPdf -> Icons.Outlined.PictureAsPdf
+                                att.isImage -> Icons.Outlined.Image
+                                else -> Icons.Outlined.Description
+                            }
+                            val subtitle = when {
+                                att.isExternalWebLink -> "Weblink · Im Browser öffnen"
+                                att.canPreviewInApp -> buildAttachmentSubtitle(att, "In App öffnen")
+                                else -> buildAttachmentSubtitle(att, "Öffnen")
+                            }
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
                                 color = MaterialTheme.colorScheme.surface,
@@ -843,13 +1075,8 @@ private fun MessageDetailPane(
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .then(
-                                        if (hasUrl) {
-                                            Modifier.clickable {
-                                                runCatching { uriHandler.openUri(att.downloadUrl!!) }
-                                            }
-                                        } else Modifier
-                                    )
+                                    .testTag("message_attachment_${att.effectiveKey}")
+                                    .clickable(enabled = !isBusy) { onOpenAttachment(att) }
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
@@ -857,21 +1084,51 @@ private fun MessageDetailPane(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(
-                                        Icons.Outlined.Description,
+                                        icon,
                                         contentDescription = null,
                                         tint = MaterialTheme.colorScheme.primary,
-                                        modifier = Modifier.size(20.dp)
+                                        modifier = Modifier.size(22.dp)
                                     )
-                                    Text(
-                                        text = att.name,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        modifier = Modifier.weight(1f),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (hasUrl) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = att.name,
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            fontWeight = FontWeight.Medium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                                        )
+                                    }
+                                    if (isBusy) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(20.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else if (att.isExternalWebLink) {
                                         Icon(
-                                            Icons.Outlined.OpenInNew,
+                                            Icons.AutoMirrored.Outlined.OpenInNew,
+                                            contentDescription = "Im Browser öffnen",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        IconButton(
+                                            onClick = { onSaveAttachment(att) },
+                                            modifier = Modifier.size(36.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Download,
+                                                contentDescription = "In Downloads speichern",
+                                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        Icon(
+                                            if (att.canPreviewInApp) Icons.Outlined.Visibility else Icons.AutoMirrored.Outlined.OpenInNew,
                                             contentDescription = "Öffnen",
                                             tint = MaterialTheme.colorScheme.primary,
                                             modifier = Modifier.size(18.dp)
@@ -1216,6 +1473,16 @@ private fun MessagesLoadingShimmer() {
 
 private fun formatSenderDisplay(raw: String): String =
     if (raw.equals("admin", ignoreCase = true)) "Schulleitung / admin" else raw
+
+private fun buildAttachmentSubtitle(att: MessageAttachment, actionLabel: String): String {
+    val sizeText = when {
+        att.size >= 1_000_000 -> String.format(Locale.GERMAN, "%.1f MB", att.size / 1_000_000.0)
+        att.size >= 1_000 -> "${att.size / 1000} KB"
+        att.size > 0 -> "${att.size} B"
+        else -> ""
+    }
+    return if (sizeText.isNotEmpty()) "$sizeText · $actionLabel" else actionLabel
+}
 
 private fun formatRelativeDateTime(dt: LocalDateTime): String {
     val today = LocalDate.now()

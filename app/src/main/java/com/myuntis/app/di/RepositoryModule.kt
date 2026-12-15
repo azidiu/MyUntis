@@ -1,8 +1,10 @@
 package com.myuntis.app.di
 
+import android.content.Context
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.network.UntisApiService
 import com.myuntis.app.data.repository.AuthRepository
+import com.myuntis.app.data.repository.BoardFileHelper
 import com.myuntis.app.data.repository.ClassRegRepository
 import com.myuntis.app.data.repository.ExamRepository
 import com.myuntis.app.data.repository.GradesRepository
@@ -13,6 +15,7 @@ import com.myuntis.app.data.repository.TimetableRepository
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
+import dagger.hilt.android.qualifiers.ApplicationContext
 import dagger.hilt.components.SingletonComponent
 import javax.inject.Singleton
 
@@ -52,6 +55,10 @@ object RepositoryModule {
 
     @Provides @Singleton
     fun provideMessagesRepository(
-        api: UntisApiService, ds: DataStoreManager, sessionManager: SessionManager
-    ): MessagesRepository = MessagesRepository(api, ds, sessionManager)
+        api: UntisApiService,
+        ds: DataStoreManager,
+        sessionManager: SessionManager,
+        fileHelper: BoardFileHelper,
+        @ApplicationContext context: Context
+    ): MessagesRepository = MessagesRepository(api, ds, sessionManager, fileHelper, context)
 }

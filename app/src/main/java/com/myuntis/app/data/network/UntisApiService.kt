@@ -150,6 +150,18 @@ interface UntisApiService {
         @Header("Cookie") sessionCookie: String
     ): Response<ApiMessageItem>
 
+    @GET
+    suspend fun getAttachmentStorageUrlBearer(
+        @Url url: String,
+        @Header("Authorization") bearerToken: String
+    ): Response<ApiAttachmentStorageUrlResponse>
+
+    @GET
+    suspend fun getAttachmentStorageUrl(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ApiAttachmentStorageUrlResponse>
+
     // ── REST Timetable API (modern WebUntis) ──────────────────
     // Uses Cookie authentication (JSESSIONID from JSON-RPC login)
 
@@ -309,6 +321,48 @@ interface UntisApiService {
         @Url url: String,
         @Header("X-API-Key") apiKey: String
     ): Response<JsonObject>
+
+    // Mensa image catalog (bilder.zidiu1.com)
+    @GET
+    suspend fun getMensaImageIndex(
+        @Url url: String,
+        @Header("Cache-Control") cacheControl: String = "no-cache"
+    ): Response<JsonObject>
+
+    // GitHub App Update checks
+    @GET
+    suspend fun getRawJson(
+        @Url url: String,
+        @Header("Cache-Control") cacheControl: String = "no-cache"
+    ): Response<ResponseBody>
+
+    // Authenticated binary file download (messages attachments, etc.)
+    @Streaming
+    @GET
+    suspend fun downloadFileBearer(
+        @Url url: String,
+        @Header("Authorization") bearerToken: String
+    ): Response<ResponseBody>
+
+    @Streaming
+    @GET
+    suspend fun downloadFileCookie(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ResponseBody>
+
+    @Streaming
+    @GET
+    suspend fun downloadPublicFile(
+        @Url url: String
+    ): Response<ResponseBody>
+
+    @Streaming
+    @GET
+    suspend fun downloadPublicFileWithHeaders(
+        @Url url: String,
+        @HeaderMap headers: Map<String, String>
+    ): Response<ResponseBody>
 
     // School information JSON (api.zidiu1.com, read-only key)
     @GET

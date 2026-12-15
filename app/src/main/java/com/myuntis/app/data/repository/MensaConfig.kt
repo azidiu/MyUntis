@@ -8,6 +8,8 @@ import java.time.temporal.TemporalAdjusters
 
 object MensaConfig {
     const val URL = "https://api.zidiu1.com/api/read/mensa_plaene.json"
+    const val IMAGES_BASE_URL = "https://bilder.zidiu1.com"
+    const val IMAGES_INDEX_URL = "https://bilder.zidiu1.com/index.json"
 
     // Read-only key. It can only read this one JSON, so it is fine in the code.
     const val API_KEY = "i1FoznAJYqjaj6pm-m1F5VBSgN0_73i3FHNs9wboMwE"

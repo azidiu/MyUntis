@@ -1,0 +1,206 @@
+{
+  "_Legende_Allergene": {
+    "A": "Glutenhaltiges Getreide",
+    "B": "Krebstiere",
+    "C": "Eier",
+    "D": "Fisch",
+    "E": "Erdnüsse",
+    "F": "Sojabohnen",
+    "G": "Milch / Laktose",
+    "H": "Schalenfrüchte (Nüsse)",
+    "L": "Sellerie",
+    "M": "Senf",
+    "N": "Sesam",
+    "O": "Schwefeldioxid / Sulfite",
+    "P": "Lupinen",
+    "R": "Weichtiere"
+  },
+  "Sommer_Standard": {
+    "Titel": "Mensa St. Michael - Sommer (Standard)",
+    "Wochen": {
+      "Woche_1": {
+        "Montag": {"Gericht": "Farfalle mit Zucchini und Lachssauce; Gemüse / Salat; Fruchtjogurt", "Allergene": ["A", "G", "D"], "Bild": "Farfalle_mit_Zucchini_und_Lachssauce.jpeg"},
+        "Dienstag": {"Gericht": "Truthahnbraten; Reis; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G"], "Bild": "Truthahnbraten.jpeg"},
+        "Mittwoch": {"Gericht": "Rindsgulasch mit Polenta; Gemüse / Salat; Obst", "Allergene": ["A"], "Bild": "Rindsgulasch_mit_Polenta.jpeg"},
+        "Donnerstag": {"Gericht": "Spinat- und Käseknödel mit Gorgonzolasauce; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Spinat-_und_Käseknödel_mit_Gorgonzolasauce.jpeg"},
+        "Freitag": {"Gericht": "Risotto mit Tomaten; Gemüse / Salat + Linsen; Obstsalat", "Allergene": ["L"], "Bild": "Risotto_mit_Tomaten.jpeg"}
+      },
+      "Woche_2": {
+        "Montag": {"Gericht": "Gebratene Huhnschenkel mit Pommes Frittes; Gemüse / Salat; Obst", "Allergene": ["E"], "Bild": "Gebratene_Huhnschenkel_mit_Pommes_Frittes.jpeg"},
+        "Dienstag": {"Gericht": "Fusilli mit Thunfischsauce; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "D", "G"], "Bild": "Fusilli_mit_Thunfischsauce.jpeg"},
+        "Mittwoch": {"Gericht": "Schlutzkrapfen mit Butter und Parmesan; Gemüse / Salat; Jogurt mit Früchte", "Allergene": ["A", "C", "G"], "Bild": "Schlutzkrapfen_mit_Butter_und_Parmesan.jpeg"},
+        "Donnerstag": {"Gericht": "Kleine Hamburger mit Kartoffelpürre + Linsen; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Kleine_Hamburger_mit_Kartoffelpürre_und_Linsen.jpeg"},
+        "Freitag": {"Gericht": "Kabeljau gratiniert Polenta; Gemüse / Salat; Obst", "Allergene": ["A", "D"], "Bild": "Kabeljau_gratiniert_Polenta.jpeg"}
+      },
+      "Woche_3": {
+        "Montag": {"Gericht": "Nudeln pasticciata mit Erbsen; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Nudeln_pasticciata_mit_Erbsen.jpeg"},
+        "Dienstag": {"Gericht": "Wienerschnitzel (Truthahn) mit Ofenkartoffeln; Gemüse / Salat; Obst", "Allergene": ["A", "C", "E", "G"], "Bild": "Wienerschnitzel_(Truthahn)_mit_Ofenkartoffeln.jpeg"},
+        "Mittwoch": {"Gericht": "Kräuterknödel mit Lauchsauce; Gemüse / Salat; Fruchtsalat", "Allergene": ["A", "G", "L"], "Bild": "Kräuterknödel_mit_Lauchsauce.jpeg"},
+        "Donnerstag": {"Gericht": "Conchiglie mit Tomaten-Basilikumsauce und Mozzarelline; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G", "H"], "Bild": "Conchiglie_mit_Tomaten-Basilikumsauce_und_Mozzarelline.jpeg"},
+        "Freitag": {"Gericht": "Lachsschnitte im Ofen mit Schnittlauchkartoffel; Gemüse / Salat; Obst", "Allergene": ["D", "G"], "Bild": "Lachsschnitte_im_Ofen_mit_Schnittlauchkartoffel.jpeg"}
+      },
+      "Woche_4": {
+        "Montag": {"Gericht": "Truthahngeschnetzeltes mit Reis; Gemüse / Salat; Topfencreme", "Allergene": ["A", "H", "G"], "Bild": "Truthahngeschnetzeltes_mit_Reis.jpeg"},
+        "Dienstag": {"Gericht": "Spinatspätzle mit Schnittlauch und Sahnesauce und Kartoffelteigtaschen; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Spinatspätzle_mit_Schnittlauch_und_Sahnesauce_und_Kartoffelteigtaschen.jpeg"},
+        "Mittwoch": {"Gericht": "Dinkelpenne mit Bolognesersauce; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G", "H", "L"], "Bild": "Dinkelpenne_mit_Bolognesersauce.jpeg"},
+        "Donnerstag": {"Gericht": "Käsepressknödel auf Linsenragout mit Reis; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Käsepressknödel_auf_Linsenragout_mit_Reis.jpeg"},
+        "Freitag": {"Gericht": "Pizza mit Thunfisch oder Margherita; Gemüse / Salat; Obst", "Allergene": ["A", "D", "G"], "Bild": "Pizza_mit_Thunfisch_oder_Margherita.jpeg"}
+      },
+      "Woche_5": {
+        "Montag": {"Gericht": "Hirtenmaccheroni mit Erbsen mit Mozzarelline; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "L", "G"], "Bild": "Hirtenmaccheroni_mit_Erbsen_mit_Mozzarelline.jpeg"},
+        "Dienstag": {"Gericht": "Spinatravioli mit Butter und Parmesan; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "E"], "Bild": "Spinatravioli_mit_Butter_und_Parmesan.jpeg"},
+        "Mittwoch": {"Gericht": "Wienerschnitzel (Truthahn) mit Bratkartoffeln; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "E", "G"], "Bild": "Wienerschnitzel_(Truthahn)_mit_Bratkartoffeln.jpeg"},
+        "Donnerstag": {"Gericht": "Pennette mit Meeresfrüchten; Gemüse / Salat; Fruchtjogurt", "Allergene": ["A", "B", "G", "R"], "Bild": "Pennette_mit_Meeresfrüchten.jpeg"},
+        "Freitag": {"Gericht": "Gemüsestrudel; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Gemüsestrudel.jpeg"}
+      },
+      "Woche_6": {
+        "Montag": {"Gericht": "Kalbsgulasch mit Eierspätzle; Gemüse / Salat; Jogurt mit Himbeeren", "Allergene": ["A", "C", "G", "L"], "Bild": "Kalbsgulasch_mit_Eierspätzle.jpeg"},
+        "Dienstag": {"Gericht": "Schollenfilet gebacken mit Kräuterkartoffel; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "D", "E", "G"], "Bild": "Schollenfilet_gebacken_mit_Kräuterkartoffel.jpeg"},
+        "Mittwoch": {"Gericht": "Vollkornnudel mit Linsen-Gemüsesauce; Gemüse / Salat; Vanillepudding", "Allergene": ["A", "C", "G", "L"], "Bild": "Vollkornnudel_mit_Linsen-Gemüsesauce.jpeg"},
+        "Donnerstag": {"Gericht": "Lasagne Bolognese oder Gemüse; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "L"], "Bild": "Lasagne_Bolognese_oder_Gemüse.jpeg"},
+        "Freitag": {"Gericht": "Risotto mit Garnelen; Gemüse / Salat; Fruchtsalat", "Allergene": ["A", "B", "L", "R"], "Bild": "Risotto_mit_Garnelen.jpeg"}
+      }
+    }
+  },
+  "Winter_Standard": {
+    "Titel": "Mensa St. Michael - Winter (Standard)",
+    "Wochen": {
+      "Woche_1": {
+        "Montag": {"Gericht": "Farfalle mit Zucchini und Lachssauce; Gemüse / Salat; Fruchtjogurt", "Allergene": ["A", "G", "D"], "Bild": "Farfalle_mit_Zucchini_und_Lachssauce.jpeg"},
+        "Dienstag": {"Gericht": "Truthahnbraten; Reis; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G"], "Bild": "Truthahnbraten.jpeg"},
+        "Mittwoch": {"Gericht": "Rindsgulasch mit Polenta; Gemüse / Salat; Obst", "Allergene": ["A"], "Bild": "Rindsgulasch_mit_Polenta.jpeg"},
+        "Donnerstag": {"Gericht": "Spinat- und Käseknödel mit Gorgonzolasauce; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Spinat-_und_Käseknödel_mit_Gorgonzolasauce.jpeg"},
+        "Freitag": {"Gericht": "Risotto mit Pilze und Linsen; Gemüse / Salat; Obstsalat", "Allergene": ["L"], "Bild": "Risotto_mit_Pilze_und_Linsen.jpeg"}
+      },
+      "Woche_2": {
+        "Montag": {"Gericht": "Gebratene Huhnschenkel mit Pommes Frittes; Gemüse / Salat; Obst", "Allergene": ["E"], "Bild": "Gebratene_Huhnschenkel_mit_Pommes_Frittes.jpeg"},
+        "Dienstag": {"Gericht": "Fusilli mit Thunfischsauce; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "D", "G"], "Bild": "Fusilli_mit_Thunfischsauce.jpeg"},
+        "Mittwoch": {"Gericht": "Schlutzkrapfen mit Butter und Parmesan; Gemüse / Salat; Jogurt mit Früchte", "Allergene": ["A", "C", "G"], "Bild": "Schlutzkrapfen_mit_Butter_und_Parmesan.jpeg"},
+        "Donnerstag": {"Gericht": "Kleine Hamburger mit Kartoffelpürre und Linsen; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Kleine_Hamburger_mit_Kartoffelpürre_und_Linsen.jpeg"},
+        "Freitag": {"Gericht": "Kabeljau gratiniert Polenta; Gemüse / Salat; Obst", "Allergene": ["A", "D"], "Bild": "Kabeljau_gratiniert_Polenta.jpeg"}
+      },
+      "Woche_3": {
+        "Montag": {"Gericht": "Nudeln pasticciata mit Erbsen; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Nudeln_pasticciata_mit_Erbsen.jpeg"},
+        "Dienstag": {"Gericht": "Wienerschnitzel (Truthahn) mit Ofenkartoffeln; Gemüse / Salat; Obst", "Allergene": ["A", "C", "E", "G"], "Bild": "Wienerschnitzel_(Truthahn)_mit_Ofenkartoffeln.jpeg"},
+        "Mittwoch": {"Gericht": "Kräuterknödel mit Pilzesauce; Gemüse / Salat; Fruchtsalat", "Allergene": ["A", "G", "L"], "Bild": "Kräuterknödel_mit_Pilzesauce.jpeg"},
+        "Donnerstag": {"Gericht": "Conchiglie mit Tomaten-Basilikumsauce und Mozzarelline; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G", "H"], "Bild": "Conchiglie_mit_Tomaten-Basilikumsauce_und_Mozzarelline.jpeg"},
+        "Freitag": {"Gericht": "Lachsschnitte im Ofen mit Schnittlauchkartoffel; Gemüse / Salat; Obst", "Allergene": ["D", "G"], "Bild": "Lachsschnitte_im_Ofen_mit_Schnittlauchkartoffel.jpeg"}
+      },
+      "Woche_4": {
+        "Montag": {"Gericht": "Truthahngeschnetzeltes mit Reis; Gemüse / Salat; Topfencreme", "Allergene": ["A", "H", "G"], "Bild": "Truthahngeschnetzeltes_mit_Reis.jpeg"},
+        "Dienstag": {"Gericht": "Spinatspätzle mit Brokkoli und Sahnesauce und Kartoffelteigtaschen; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Spinatspätzle_mit_Brokkoli_und_Sahnesauce_und_Kartoffelteigtaschen.jpeg"},
+        "Mittwoch": {"Gericht": "Penne mit Bolognesersauce und Sojabohnen; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G", "H", "L"], "Bild": "Penne_mit_Bolognesersauce_und_Sojabohnen.jpeg"},
+        "Donnerstag": {"Gericht": "Käsepressknödel auf Käsesauce mit Reis; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Käsepressknödel_auf_Käsesauce_mit_Reis.jpeg"},
+        "Freitag": {"Gericht": "Pizza mit Thunfisch oder Margherita; Gemüse / Salat; Obst", "Allergene": ["A", "D", "G"], "Bild": "Pizza_mit_Thunfisch_oder_Margherita.jpeg"}
+      },
+      "Woche_5": {
+        "Montag": {"Gericht": "Hirtenmaccheroni mit Erbsen mit Mozzarelline; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "L", "G"], "Bild": "Hirtenmaccheroni_mit_Erbsen_mit_Mozzarelline.jpeg"},
+        "Dienstag": {"Gericht": "Spinatravioli mit Butter und Parmesan; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "E"], "Bild": "Spinatravioli_mit_Butter_und_Parmesan.jpeg"},
+        "Mittwoch": {"Gericht": "Wienerschnitzel (Truthahn) mit Bratkartoffeln; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "E", "G"], "Bild": "Wienerschnitzel_(Truthahn)_mit_Bratkartoffeln.jpeg"},
+        "Donnerstag": {"Gericht": "Pennette mit Meeresfrüchten; Gemüse / Salat; Fruchtjogurt", "Allergene": ["A", "B", "G", "R"], "Bild": "Pennette_mit_Meeresfrüchten.jpeg"},
+        "Freitag": {"Gericht": "Speck-Krautstrudel; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Speck-Krautstrudel.jpeg"}
+      },
+      "Woche_6": {
+        "Montag": {"Gericht": "Kalbsgulasch mit Eierspätzle; Gemüse / Salat; Jogurt mit Himbeeren", "Allergene": ["A", "C", "G", "L"], "Bild": "Kalbsgulasch_mit_Eierspätzle.jpeg"},
+        "Dienstag": {"Gericht": "Schollenfilet gebacken mit Kräuterkartoffel; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "D", "E", "G"], "Bild": "Schollenfilet_gebacken_mit_Kräuterkartoffel.jpeg"},
+        "Mittwoch": {"Gericht": "Vollkornnudel mit Linsen-Gemüsesauce; Gemüse / Salat; Vanillepudding", "Allergene": ["A", "C", "G", "L"], "Bild": "Vollkornnudel_mit_Linsen-Gemüsesauce.jpeg"},
+        "Donnerstag": {"Gericht": "Lasagne Bolognese oder Gemüse; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "L"], "Bild": "Lasagne_Bolognese_oder_Gemüse.jpeg"},
+        "Freitag": {"Gericht": "Risotto mit Zucchini-Lauch; Gemüse / Salat; Fruchtsalat", "Allergene": ["A", "G"], "Bild": "Risotto_mit_Zucchini-Lauch.jpeg"}
+      }
+    }
+  },
+  "Sommer_Vegetarisch": {
+    "Titel": "Mensa St. Michael - Sommer (Vegetarisch)",
+    "Wochen": {
+      "Woche_1": {
+        "Montag": {"Gericht": "Farfalle mit Tomatensauce und Erbsen; Gemüse / Salat; Fruchtjoghurt", "Allergene": ["A", "G"], "Bild": "Farfalle_mit_Tomatensauce_und_Erbsen.jpeg"},
+        "Dienstag": {"Gericht": "Piadine mit Gemüse und Käse; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G", "L"], "Bild": "Piadine_mit_Gemüse_und_Käse.jpeg"},
+        "Mittwoch": {"Gericht": "Polentalasagne; Gemüse / Salat; Obst", "Allergene": ["A", "G"], "Bild": "Polentalasagne.jpeg"},
+        "Donnerstag": {"Gericht": "Spinat- und Käseknödel mit Parmesan und Butter; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Spinat-_und_Käseknödel_mit_Parmesan_und_Butter.jpeg"},
+        "Freitag": {"Gericht": "Risotto mit Gemüse und Hülsenfrüchten; Gemüse / Salat; Fruchtsalat", "Allergene": ["L"], "Bild": "Risotto_mit_Gemüse_und_Hülsenfrüchten.jpeg"}
+      },
+      "Woche_2": {
+        "Montag": {"Gericht": "Tirtlen mit Spinat; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "E"], "Bild": "Tirtlen_mit_Spinat.jpeg"},
+        "Dienstag": {"Gericht": "Fusilli mit Tomaten und Mozzarelline; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "G", "L"], "Bild": "Fusilli_mit_Tomaten_und_Mozzarelline.jpeg"},
+        "Mittwoch": {"Gericht": "Schlutzkrapfen mit Butter und Parmesan; Gemüse / Salat; Joghurt mit Früchten", "Allergene": ["A", "C", "G"], "Bild": "Schlutzkrapfen_mit_Butter_und_Parmesan.jpeg"},
+        "Donnerstag": {"Gericht": "Linsenlaibchen; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Linsenlaibchen.jpeg"},
+        "Freitag": {"Gericht": "Melanzane sizilianisch mit Polenta; Gemüse / Salat; Obst", "Allergene": ["G"], "Bild": "Melanzane_sizilianisch_mit_Polenta.jpeg"}
+      },
+      "Woche_3": {
+        "Montag": {"Gericht": "Risotto mit Safran und Erbsen; Gemüse / Salat; Banane", "Allergene": ["A", "C", "G"], "Bild": "Risotto_mit_Safran_und_Erbsen.jpeg"},
+        "Dienstag": {"Gericht": "Käseschnitzel mit Ofenkartoffeln; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "E"], "Bild": "Käseschnitzel_mit_Ofenkartoffeln.jpeg"},
+        "Mittwoch": {"Gericht": "Kräuterknödel mit Lauchsauce; Gemüse / Salat; Fruchtsalat", "Allergene": ["A", "C", "G"], "Bild": "Kräuterknödel_mit_Lauchsauce.jpeg"},
+        "Donnerstag": {"Gericht": "Conchiglie mit Tomatensauce und Mozzarelline; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G"], "Bild": "Conchiglie_mit_Tomatensauce_und_Mozzarelline.jpeg"},
+        "Freitag": {"Gericht": "Gemüse-Kichererbsen Quiche mit Schnittlauchkartoffeln; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Gemüse-Kichererbsen_Quiche_mit_Schnittlauchkartoffeln.jpeg"}
+      },
+      "Woche_4": {
+        "Montag": {"Gericht": "Griesnocken fritiert; Gemüse / Salat; Topfencreme", "Allergene": ["A", "C", "E", "G"], "Bild": "Griesnocken_fritiert.jpeg"},
+        "Dienstag": {"Gericht": "Spinatspätzle mit Sahnesauce; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Spinatspätzle_mit_Sahnesauce.jpeg"},
+        "Mittwoch": {"Gericht": "Vollkornpenne mit Basilikumpesto; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G"], "Bild": "Vollkornpenne_mit_Basilikumpesto.jpeg"},
+        "Donnerstag": {"Gericht": "Kartoffelpüree mit Linsenragout; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Kartoffelpüree_mit_Linsenragout.jpeg"},
+        "Freitag": {"Gericht": "Dinkelpizza Margherita; Gemüse / Salat; Obst", "Allergene": ["A", "G"], "Bild": "Dinkelpizza_Margherita.jpeg"}
+      },
+      "Woche_5": {
+        "Montag": {"Gericht": "Nudel mit Kichererbsen-Gemüsesauce; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "G", "L"], "Bild": "Nudel_mit_Kichererbsen-Gemüsesauce.jpeg"},
+        "Dienstag": {"Gericht": "Spinatravioli mit Parmesan und Butter; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Spinatravioli_mit_Butter_und_Parmesan.jpeg"},
+        "Mittwoch": {"Gericht": "Käseschnitzel mit Ofenkartoffel; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "E", "G"], "Bild": "Käseschnitzel_mit_Ofenkartoffeln.jpeg"},
+        "Donnerstag": {"Gericht": "Pennette mit Tomatenwürfel und Basilikum und Sojabohnen; Gemüse / Salat; Fruchtjoghurt", "Allergene": ["A", "G"], "Bild": "Pennette_mit_Tomatenwürfel_und_Basilikum_und_Sojabohnen.jpeg"},
+        "Freitag": {"Gericht": "Gemüsestrudel; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Gemüsestrudel.jpeg"}
+      },
+      "Woche_6": {
+        "Montag": {"Gericht": "Spätzle mit Käsesauce; Gemüse / Salat; Jogurt mit Himbeeren", "Allergene": ["A", "C", "G"], "Bild": "Spätzle_mit_Käsesauce.jpeg"},
+        "Dienstag": {"Gericht": "Kartoffelnocken mit Tomaten-Linsensauce; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G", "L"], "Bild": "Kartoffelnocken_mit_Tomaten-Linsensauce.jpeg"},
+        "Mittwoch": {"Gericht": "Vollkornnudel mit Linsen-Gemüsesauce; Gemüse / Salat; Vanillepudding", "Allergene": ["A", "C", "G", "L"], "Bild": "Vollkornnudel_mit_Linsen-Gemüsesauce.jpeg"},
+        "Donnerstag": {"Gericht": "Lasagne mit Gemüse und Bohnen gratiniert; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "L"], "Bild": "Lasagne_mit_Gemüse_und_Bohnen_gratiniert.jpeg"},
+        "Freitag": {"Gericht": "Frittata mit Gemüse und Bratkartoffeln; Gemüse / Salat; Fruchtsalat", "Allergene": ["C"], "Bild": "Frittata_mit_Gemüse_und_Bratkartoffeln.jpeg"}
+      }
+    }
+  },
+  "Winter_Vegetarisch": {
+    "Titel": "Mensa St. Michael - Winter (Vegetarisch)",
+    "Wochen": {
+      "Woche_1": {
+        "Montag": {"Gericht": "Farfalle mit Tomatensauce und Erbsen; Gemüse / Salat; Fruchtjoghurt", "Allergene": ["A", "G"], "Bild": "Farfalle_mit_Tomatensauce_und_Erbsen.jpeg"},
+        "Dienstag": {"Gericht": "Piadine mit Gemüse und Käse; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G", "L"], "Bild": "Piadine_mit_Gemüse_und_Käse.jpeg"},
+        "Mittwoch": {"Gericht": "Polentalasagne; Gemüse / Salat; Obst", "Allergene": ["A", "G"], "Bild": "Polentalasagne.jpeg"},
+        "Donnerstag": {"Gericht": "Spinat- und Käseknödel mit Parmesan und Butter; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Spinat-_und_Käseknödel_mit_Parmesan_und_Butter.jpeg"},
+        "Freitag": {"Gericht": "Risotto mit Pilze und Linsen; Gemüse / Salat; Fruchtsalat", "Allergene": ["L"], "Bild": "Risotto_mit_Pilze_und_Linsen.jpeg"}
+      },
+      "Woche_2": {
+        "Montag": {"Gericht": "Tirtlen mit Spinat; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "E"], "Bild": "Tirtlen_mit_Spinat.jpeg"},
+        "Dienstag": {"Gericht": "Fusilli mit Tomaten und Mozzarelline; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "G", "L"], "Bild": "Fusilli_mit_Tomaten_und_Mozzarelline.jpeg"},
+        "Mittwoch": {"Gericht": "Schlutzkrapfen mit Butter und Parmesan; Gemüse / Salat; Joghurt mit Früchten", "Allergene": ["A", "C", "G"], "Bild": "Schlutzkrapfen_mit_Butter_und_Parmesan.jpeg"},
+        "Donnerstag": {"Gericht": "Linsenlaibchen; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G"], "Bild": "Linsenlaibchen.jpeg"},
+        "Freitag": {"Gericht": "Melanzane sizilianisch mit Polenta; Gemüse / Salat; Obst", "Allergene": ["G"], "Bild": "Melanzane_sizilianisch_mit_Polenta.jpeg"}
+      },
+      "Woche_3": {
+        "Montag": {"Gericht": "Risotto mit Safran und Erbsen; Gemüse / Salat; Banane", "Allergene": ["A", "C", "G"], "Bild": "Risotto_mit_Safran_und_Erbsen.jpeg"},
+        "Dienstag": {"Gericht": "Paniertes Gemüseschnitzel mit Ofenkartoffeln; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "E", "L"], "Bild": "Paniertes_Gemüseschnitzel_mit_Ofenkartoffeln.jpeg"},
+        "Mittwoch": {"Gericht": "Kürbisknödel mit Pilzesauce; Gemüse / Salat; Fruchtsalat", "Allergene": ["A", "C", "G"], "Bild": "Kürbisknödel_mit_Pilzesauce.jpeg"},
+        "Donnerstag": {"Gericht": "Conchiglie mit Tomatensauce und Mozzarelline; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G"], "Bild": "Conchiglie_mit_Tomatensauce_und_Mozzarelline.jpeg"},
+        "Freitag": {"Gericht": "Gemüse-Kichererbsen Quiche mit Schnittlauchkartoffeln; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Gemüse-Kichererbsen_Quiche_mit_Schnittlauchkartoffeln.jpeg"}
+      },
+      "Woche_4": {
+        "Montag": {"Gericht": "Griesnocken fritiert; Gemüse / Salat; Topfencreme", "Allergene": ["A", "C", "E", "G"], "Bild": "Griesnocken_fritiert.jpeg"},
+        "Dienstag": {"Gericht": "Penne mit Käsesauce und Sojabohnen; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G"], "Bild": "Penne_mit_Käsesauce_und_Sojabohnen.jpeg"},
+        "Mittwoch": {"Gericht": "Penne mit Käsesauce und Sojabohnen; Gemüse / Salat; Kuchen", "Allergene": ["A", "C", "G"], "Bild": "Penne_mit_Käsesauce_und_Sojabohnen.jpeg"},
+        "Donnerstag": {"Gericht": "Buchweizencrepes mit Gemüse; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "G", "L"], "Bild": "Buchweizencrepes_mit_Gemüse.jpeg"},
+        "Freitag": {"Gericht": "Pizza Margherita; Gemüse / Salat; Obst", "Allergene": ["A", "G"], "Bild": "Pizza_Margherita.jpeg"}
+      },
+      "Woche_5": {
+        "Montag": {"Gericht": "Nudel mit Kichererbsen-Gemüsesauce; Gemüse / Salat; Schokoladepudding", "Allergene": ["A", "G", "L"], "Bild": "Nudel_mit_Kichererbsen-Gemüsesauce.jpeg"},
+        "Dienstag": {"Gericht": "Käseschnitzel mit Ofenkartoffel; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "E", "G"], "Bild": "Käseschnitzel_mit_Ofenkartoffeln.jpeg"},
+        "Mittwoch": {"Gericht": "Käseschnitzel mit Ofenkartoffel; Gemüse / Salat; Bananen", "Allergene": ["A", "C", "E", "G"], "Bild": "Käseschnitzel_mit_Ofenkartoffeln.jpeg"},
+        "Donnerstag": {"Gericht": "Pennette mit Tomatenwürfel und Basilikum und Sojabohnen; Gemüse / Salat; Fruchtjoghurt", "Allergene": ["A", "G"], "Bild": "Pennette_mit_Tomatenwürfel_und_Basilikum_und_Sojabohnen.jpeg"},
+        "Freitag": {"Gericht": "Krautstrudel; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G"], "Bild": "Krautstrudel.jpeg"}
+      },
+      "Woche_6": {
+        "Montag": {"Gericht": "Spätzle mit Mamma rosa und Bohnen; Gemüse / Salat; Jogurt mit Himbeeren", "Allergene": ["A", "C", "G"], "Bild": "Spätzle_mit_Mamma_rosa_und_Bohnen.jpeg"},
+        "Dienstag": {"Gericht": "Vollkornnudel mit Linsen-Gemüsesauce; Gemüse / Salat; Vanillepudding", "Allergene": ["A", "C", "G", "L"], "Bild": "Vollkornnudel_mit_Linsen-Gemüsesauce.jpeg"},
+        "Mittwoch": {"Gericht": "Vollkornnudel mit Linsen-Gemüsesauce; Gemüse / Salat; Vanillepudding", "Allergene": ["A", "C", "G", "L"], "Bild": "Vollkornnudel_mit_Linsen-Gemüsesauce.jpeg"},
+        "Donnerstag": {"Gericht": "Lasagne mit Gemüse und Bohnen gratiniert; Gemüse / Salat; Obst", "Allergene": ["A", "C", "G", "L"], "Bild": "Lasagne_mit_Gemüse_und_Bohnen_gratiniert.jpeg"},
+        "Freitag": {"Gericht": "Frittata mit Gemüse und Bratkartoffeln; Gemüse / Salat; Fruchtsalat", "Allergene": ["C"], "Bild": "Frittata_mit_Gemüse_und_Bratkartoffeln.jpeg"}
+      }
+    }
+  }
+}

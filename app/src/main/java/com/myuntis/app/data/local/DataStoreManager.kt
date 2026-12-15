@@ -70,6 +70,7 @@ class DataStoreManager @Inject constructor(
         val KEY_LOGIN_INTENT = stringPreferencesKey("login_intent")
 
         val KEY_MENSA_CACHE = stringPreferencesKey("mensa_cache_v1")
+        val KEY_MENSA_IMAGES_CACHE = stringPreferencesKey("mensa_images_cache_v1")
         val KEY_MENSA_VEG = booleanPreferencesKey("mensa_vegetarian")
         val KEY_SCHOOL_INFO_CACHE = stringPreferencesKey("school_info_cache_v1")
         val KEY_BOARD_SESSIONS = stringPreferencesKey("board_sessions_v1")
@@ -531,6 +532,11 @@ class DataStoreManager @Inject constructor(
 
     suspend fun loadMensaCache(): String? =
         try { dataStore.data.first()[KEY_MENSA_CACHE] } catch (_: Exception) { null }
+
+    suspend fun saveMensaImagesCache(json: String) { dataStore.edit { it[KEY_MENSA_IMAGES_CACHE] = json } }
+
+    suspend fun loadMensaImagesCache(): String? =
+        try { dataStore.data.first()[KEY_MENSA_IMAGES_CACHE] } catch (_: Exception) { null }
 
     // ── Schulinformationen ────────────────────────────────────
     suspend fun saveSchoolInfoCache(json: String) {

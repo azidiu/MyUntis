@@ -5,6 +5,8 @@ import androidx.lifecycle.viewModelScope
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.notifications.NotificationChecker
 import com.myuntis.app.data.notifications.NotificationScheduler
+import com.myuntis.app.data.repository.AppUpdateRepository
+import com.myuntis.app.data.repository.AppUpdateState
 import com.myuntis.app.data.repository.MensaRepository
 import com.myuntis.app.data.repository.Preloader
 import com.myuntis.app.data.repository.SchoolInfoRepository
@@ -29,10 +31,13 @@ class MainViewModel @Inject constructor(
     private val preloader: Preloader,
     private val scheduler: NotificationScheduler,
     private val checker: NotificationChecker,
+    appUpdateRepository: AppUpdateRepository,
     dataStore: DataStoreManager,
     mensaRepository: MensaRepository,
     schoolInfoRepository: SchoolInfoRepository
 ) : ViewModel() {
+
+    val appUpdateState: StateFlow<AppUpdateState> = appUpdateRepository.state
 
     val tabletNavFlags: StateFlow<TabletNavFlags> = combine(
         mensaRepository.supportedFlow,

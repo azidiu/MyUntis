@@ -27,6 +27,7 @@ import androidx.compose.ui.graphics.*
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -37,14 +38,19 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.notifications.NotifType
 import com.myuntis.app.data.notifications.NotificationScheduler
 import com.myuntis.app.data.notifications.NotificationSettings
 import com.myuntis.app.data.notifications.Notifier
+import com.myuntis.app.data.repository.AppUpdateRepository
+import com.myuntis.app.data.repository.AppUpdateState
 import com.myuntis.app.data.repository.AuthRepository
 import com.myuntis.app.domain.model.SavedAccount
+import com.myuntis.app.ui.theme.Green40
+import com.myuntis.app.ui.theme.UpdateAlert
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -59,8 +65,11 @@ class SettingsViewModel @Inject constructor(
     private val authRepository: AuthRepository,
     private val dataStore: DataStoreManager,
     private val scheduler: NotificationScheduler,
-    private val notifier: Notifier
+    private val notifier: Notifier,
+    private val appUpdateRepository: AppUpdateRepository
 ) : ViewModel() {
+
+    val appUpdateState: StateFlow<AppUpdateState> = appUpdateRepository.state
 
     val isDarkMode: StateFlow<Boolean> = dataStore.isDarkMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
@@ -153,6 +162,12 @@ class SettingsViewModel @Inject constructor(
     }
 
     fun checkNow() = scheduler.runNow()
+
+    fun checkForAppUpdates() {
+        viewModelScope.launch {
+            appUpdateRepository.checkNow()
+        }
+    }
 }
 
 // =============================================================
@@ -169,7 +184,9 @@ fun SettingsScreen(
     val subjectColors by viewModel.subjectColors.collectAsState()
     val accounts      by viewModel.accounts.collectAsState()
     val activeId      by viewModel.activeAccountId.collectAsState()
+    val appUpdate     by viewModel.appUpdateState.collectAsStateWithLifecycle()
     val activeAccount = accounts.firstOrNull { it.id == activeId }
+    val uriHandler    = LocalUriHandler.current
 
     LaunchedEffect(loggedOut) { if (loggedOut) onLogout() }
 
@@ -228,6 +245,12 @@ fun SettingsScreen(
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
                 }
 
+                AppVersionSection(
+                    state = appUpdate,
+                    onDownloadClick = { runCatching { uriHandler.openUri(appUpdate.downloadUrl) } },
+                    onCheckClick = viewModel::checkForAppUpdates
+                )
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(20.dp),
@@ -285,6 +308,14 @@ fun SettingsScreen(
                 }
 
                 item {
+                    AppVersionSection(
+                        state = appUpdate,
+                        onDownloadClick = { runCatching { uriHandler.openUri(appUpdate.downloadUrl) } },
+                        onCheckClick = viewModel::checkForAppUpdates
+                    )
+                }
+
+                item {
                     AppearanceSection(
                         isDarkMode = isDarkMode,
                         onToggleDarkMode = viewModel::toggleDarkMode
@@ -320,6 +351,130 @@ fun SettingsScreen(
                 }
 
                 item { Spacer(Modifier.height(24.dp)) }
+            }
+        }
+    }
+}
+
+@Composable
+private fun AppVersionSection(
+    state: AppUpdateState,
+    onDownloadClick: () -> Unit,
+    onCheckClick: () -> Unit
+) {
+    val containerColor = if (state.updateAvailable) {
+        UpdateAlert.copy(alpha = 0.12f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = if (state.updateAvailable) {
+        UpdateAlert.copy(alpha = 0.55f)
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+    }
+
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_app_version_card"),
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = containerColor),
+        border = BorderStroke(1.dp, borderColor)
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            ListItem(
+                headlineContent = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        if (state.updateAvailable) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(UpdateAlert)
+                            )
+                            Text(
+                                text = "Update verfügbar",
+                                fontWeight = FontWeight.SemiBold,
+                                color = UpdateAlert
+                            )
+                        } else {
+                            Text(
+                                text = state.versionSummaryLine,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
+                    }
+                },
+                supportingContent = {
+                    val subtitle = when {
+                        state.updateAvailable -> state.versionSummaryLine
+                        state.isChecking -> "Suche auf GitHub nach Updates..."
+                        state.error != null -> "GitHub-Abfrage derzeit nicht erreichbar"
+                        else -> "GitHub Releases"
+                    }
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                },
+                leadingContent = {
+                    Icon(
+                        imageVector = if (state.updateAvailable) {
+                            Icons.Outlined.SystemUpdate
+                        } else {
+                            Icons.Outlined.CheckCircle
+                        },
+                        contentDescription = null,
+                        tint = if (state.updateAvailable) UpdateAlert else Green40
+                    )
+                },
+                trailingContent = {
+                    IconButton(
+                        onClick = onCheckClick,
+                        enabled = !state.isChecking,
+                        modifier = Modifier.testTag("settings_update_check")
+                    ) {
+                        if (state.isChecking) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp
+                            )
+                        } else {
+                            Icon(
+                                imageVector = Icons.Outlined.Refresh,
+                                contentDescription = "Nach Updates suchen"
+                            )
+                        }
+                    }
+                },
+                colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+            )
+
+            if (state.updateAvailable) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, bottom = 14.dp),
+                    horizontalArrangement = Arrangement.End
+                ) {
+                    Button(
+                        onClick = onDownloadClick,
+                        colors = ButtonDefaults.buttonColors(containerColor = UpdateAlert),
+                        modifier = Modifier.testTag("settings_update_download")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Download,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Herunterladen")
+                    }
+                }
             }
         }
     }

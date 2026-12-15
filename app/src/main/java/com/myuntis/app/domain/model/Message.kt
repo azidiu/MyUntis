@@ -5,11 +5,68 @@ import java.time.LocalDateTime
 // =============================================================
 // MESSAGE - Domain Models
 // =============================================================
+enum class MessageAttachmentKind {
+    FILE,
+    STORAGE,
+    BLOB,
+    LINK
+}
+
 data class MessageAttachment(
     val id: String = "",
+    val storageId: String = "",
     val name: String,
-    val downloadUrl: String? = null
-)
+    val downloadUrl: String? = null,
+    val mimeType: String? = null,
+    val size: Long = 0L,
+    val kind: MessageAttachmentKind = MessageAttachmentKind.FILE,
+    val messageId: Int = 0
+) {
+    val effectiveKey: String
+        get() = listOf(id, storageId, downloadUrl.orEmpty(), name)
+            .firstOrNull { it.isNotBlank() }
+            ?: name
+
+    val resolvedMime: String
+        get() {
+            val rawMime = mimeType?.trim()?.substringBefore(';')?.lowercase().orEmpty()
+            if (rawMime.isNotBlank() && rawMime != "application/octet-stream") return rawMime
+            val ext = name.substringAfterLast('.', "").lowercase()
+            return when (ext) {
+                "pdf" -> "application/pdf"
+                "jpg", "jpeg" -> "image/jpeg"
+                "png" -> "image/png"
+                "gif" -> "image/gif"
+                "webp" -> "image/webp"
+                "doc" -> "application/msword"
+                "docx" -> "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                "xls" -> "application/vnd.ms-excel"
+                "xlsx" -> "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+                "ppt" -> "application/vnd.ms-powerpoint"
+                "pptx" -> "application/vnd.openxmlformats-officedocument.presentationml.presentation"
+                "txt" -> "text/plain"
+                else -> rawMime.ifBlank { "application/octet-stream" }
+            }
+        }
+
+    val isImage: Boolean get() = resolvedMime.startsWith("image/")
+    val isPdf: Boolean get() = resolvedMime == "application/pdf"
+    val canPreviewInApp: Boolean get() = isImage || isPdf
+
+    /** True if this entry is a browser web link rather than a WebUntis binary download. */
+    val isExternalWebLink: Boolean
+        get() {
+            val url = downloadUrl?.trim().orEmpty()
+            if (!url.startsWith("http://", ignoreCase = true) &&
+                !url.startsWith("https://", ignoreCase = true)
+            ) return false
+            if (kind == MessageAttachmentKind.LINK) return true
+            val lower = url.lowercase()
+            val isUntisApiFile = lower.contains(".webuntis.com/") &&
+                (lower.contains("/api/") || lower.contains("attachment") || lower.contains("download"))
+            return !isUntisApiFile && mimeType.isNullOrBlank() && id.isBlank() && storageId.isBlank()
+        }
+}
 
 data class MessageReply(
     val id: Int,
