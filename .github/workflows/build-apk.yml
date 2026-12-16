@@ -25,23 +25,31 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Prepare Debug Keystore
+        env:
+          DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
-          if [ -f debug.keystore.base64 ]; then
-            base64 -d debug.keystore.base64 > debug.keystore
-          elif [ ! -f debug.keystore ]; then
-            keytool -genkeypair -v -keystore debug.keystore \
-              -storepass android -alias androiddebugkey -keypass android \
-              -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Android Debug,O=Android,C=US"
+          if [ -n "$DEBUG_KEYSTORE_B64" ]; then
+            printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > debug.keystore
+          elif [ -f debug.keystore.base64 ]; then
+            tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+          else
+            echo "::error::Weder Secret DEBUG_KEYSTORE_BASE64 noch debug.keystore.base64 gefunden. Ohne festen Keystore entstehen Signatur-Konflikte beim App-Update."
+            exit 1
           fi
+          keytool -list -keystore debug.keystore -storepass android
 
       - name: Build Debug APK
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug
 
-      - name: Rename APK
-        run: cp app/build/outputs/apk/debug/app-debug.apk MyUntis.apk
+      - name: Rename & Verify APK
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk MyUntis.apk
+          APKSIGNER=$(find "${ANDROID_HOME:-$ANDROID_SDK_ROOT}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1 || true)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs MyUntis.apk
+          fi
 
       - name: Generate version metadata
         run: |

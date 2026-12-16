@@ -71,7 +71,7 @@ app/build/outputs/apk/debug/app-debug.apk
 
 Bei jedem Push auf `main` oder `master` baut der Workflow [`.github/workflows/build-apk.yml`](.github/workflows/build-apk.yml) automatisch die aktuelle Debug-APK und veröffentlicht sie unter dem Release-Tag `latest`:
 
-- `MyUntis.apk` – direkt installierbare Android-APK
+- `MyUntis.apk` – direkt installierbare Android-APK (konsistent signiert über `debug.keystore.base64` bzw. optionales Secret `DEBUG_KEYSTORE_BASE64`, sodass Updates direkt über *Aktualisieren* installiert werden können)
 - `version.json` – Build-Metadaten (`versionName`, `versionCode`, `commit`, `builtAt`, `apkUrl`), die die App für den Update-Check verwendet
 
 ---
