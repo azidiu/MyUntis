@@ -2,6 +2,7 @@ package com.myuntis.app.ui.screens.grades
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.network.NetworkResult
 import com.myuntis.app.data.repository.CacheKeys
 import com.myuntis.app.data.repository.DataCache
@@ -15,6 +16,7 @@ import com.myuntis.app.domain.model.AbsenceBreakdown
 import com.myuntis.app.domain.model.AbsenceDayGroup
 import com.myuntis.app.domain.model.AbsenceStatistics
 import com.myuntis.app.domain.model.AbsenceSubjectSummary
+import com.myuntis.app.domain.model.GradeSubjectSort
 import com.myuntis.app.domain.model.Lesson
 import com.myuntis.app.domain.model.SubjectWithGrades
 import com.myuntis.app.domain.model.TimegridHourCalculator
@@ -135,7 +137,8 @@ data class GradesUiState(
     val sim: Map<Int, List<SimGrade>> = emptyMap(),     // lessonId → test grades
     val detailLessonId: Int? = null,
     val expanded: Set<Int> = emptySet(),          // open panels (lessonIds)
-    val weeklyHours: Int = 0                     // estimate from the timetable + timegrid
+    val weeklyHours: Int = 0,                    // estimate from the timetable + timegrid
+    val subjectSort: GradeSubjectSort = GradeSubjectSort.ALPHABETICAL
 ) {
     val hasSim: Boolean get() = sim.values.any { it.isNotEmpty() }
     val simCount: Int get() = sim.values.sumOf { it.size }
@@ -185,6 +188,22 @@ data class GradesUiState(
 
     fun hoursFor(absence: Absence): Int =
         absenceHoursById[absence.id] ?: AbsenceRules.hoursOf(absence)
+
+    val sortedSubjectsForOverview: List<SubjectWithGrades>
+        get() {
+            val active = subjects.filter { it.entries.isNotEmpty() || sim[it.lessonId].orEmpty().isNotEmpty() }
+            return when (subjectSort) {
+                GradeSubjectSort.ALPHABETICAL -> active.sortedBy { it.subjectShort.lowercase() }
+                GradeSubjectSort.BEST_FIRST -> active.sortedWith(
+                    compareByDescending<SubjectWithGrades> { averageOf(it) }
+                        .thenBy { it.subjectShort.lowercase() }
+                )
+                GradeSubjectSort.WORST_FIRST -> active.sortedWith(
+                    compareBy<SubjectWithGrades> { averageOf(it) }
+                        .thenBy { it.subjectShort.lowercase() }
+                )
+            }
+        }
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -193,6 +212,7 @@ class GradesViewModel @Inject constructor(
     private val repository: GradesRepository,
     private val timetableRepository: TimetableRepository,
     private val sessionManager: SessionManager,
+    private val dataStore: DataStoreManager,
     private val cache: DataCache
 ) : ViewModel() {
 
@@ -310,6 +330,12 @@ class GradesViewModel @Inject constructor(
             }
         }
 
+        viewModelScope.launch {
+            dataStore.gradeSubjectSort.collect { sort ->
+                _uiState.update { it.copy(subjectSort = sort) }
+            }
+        }
+
         loadGradesInternal(force = false)
         loadAbsencesInternal(force = false)
         if (lessonsByDate.isEmpty()) {
@@ -325,6 +351,13 @@ class GradesViewModel @Inject constructor(
     fun setStatsTab(tab: StatsTab) = _uiState.update { it.copy(activeStatsTab = tab) }
     fun setAbsenceViewMode(mode: AbsenceViewMode) = _uiState.update { it.copy(absenceViewMode = mode) }
     fun setAbsenceFilter(filter: AbsenceFilter) = _uiState.update { it.copy(absenceFilter = filter) }
+
+    fun setSubjectSort(sort: GradeSubjectSort) {
+        _uiState.update { it.copy(subjectSort = sort) }
+        viewModelScope.launch {
+            dataStore.setGradeSubjectSort(sort)
+        }
+    }
 
     fun selectYear(yearId: Int?) {
         val cached = cache.get<List<SubjectWithGrades>>(CacheKeys.grades(yearId))

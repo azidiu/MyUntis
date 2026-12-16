@@ -4,10 +4,12 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.network.NetworkResult
+import com.myuntis.app.data.notifications.NotificationScheduler
 import com.myuntis.app.data.repository.CacheKeys
 import com.myuntis.app.data.repository.DataCache
 import com.myuntis.app.data.repository.HomeworkRepository
 import com.myuntis.app.data.repository.SessionManager
+import com.myuntis.app.domain.model.CustomNote
 import com.myuntis.app.domain.model.Homework
 import com.myuntis.app.domain.model.isDueToday
 import com.myuntis.app.domain.model.isDueTomorrow
@@ -15,7 +17,14 @@ import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.UUID
 import javax.inject.Inject
+
+enum class HomeworkTab(val label: String) {
+    HOMEWORK("Hausaufgaben"),
+    NOTES("Notizen")
+}
 
 // Filter options for homework list
 enum class HomeworkFilter(val label: String) {
@@ -26,13 +35,22 @@ enum class HomeworkFilter(val label: String) {
     DONE("Erledigt")
 }
 
+enum class NoteFilter(val label: String) {
+    OPEN("Offen"),
+    DONE("Erledigt"),
+    ALL("Alle")
+}
+
 data class HomeworkUiState(
+    val activeTab: HomeworkTab = HomeworkTab.HOMEWORK,
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
     val errorMessage: String? = null,
     val allHomework: List<Homework> = emptyList(),
     val activeFilter: HomeworkFilter = HomeworkFilter.ALL,
-    val subjectColors: Map<String, String> = emptyMap()
+    val subjectColors: Map<String, String> = emptyMap(),
+    val customNotes: List<CustomNote> = emptyList(),
+    val noteFilter: NoteFilter = NoteFilter.OPEN
 ) {
     /** Done = ticked off OR the due date is over (from the day after). */
     private fun isDone(hw: Homework): Boolean =
@@ -61,14 +79,35 @@ data class HomeworkUiState(
 
     val groupedByDate: Map<LocalDate, List<Homework>>
         get() = filteredHomework.groupBy { it.dueDate }
+
+    val openNotesCount: Int get() = customNotes.count { !it.isCompleted }
+    val doneNotesCount: Int get() = customNotes.count { it.isCompleted }
+
+    val filteredNotes: List<CustomNote>
+        get() = sortCustomNotes(
+            when (noteFilter) {
+                NoteFilter.OPEN -> customNotes.filter { !it.isCompleted }
+                NoteFilter.DONE -> customNotes.filter { it.isCompleted }
+                NoteFilter.ALL -> customNotes
+            }
+        )
 }
+
+internal fun sortCustomNotes(notes: List<CustomNote>): List<CustomNote> =
+    notes.sortedWith(
+        compareBy<CustomNote> { it.isCompleted }
+            .thenBy { it.dueDate == null }
+            .thenBy { it.reminderDateTime() ?: LocalDateTime.MAX }
+            .thenByDescending { it.updatedAtMillis }
+    )
 
 @HiltViewModel
 class HomeworkViewModel @Inject constructor(
     private val repository: HomeworkRepository,
     private val sessionManager: SessionManager,
     private val dataStore: DataStoreManager,
-    private val cache: DataCache
+    private val cache: DataCache,
+    private val scheduler: NotificationScheduler
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeworkUiState())
@@ -90,7 +129,20 @@ class HomeworkViewModel @Inject constructor(
                 _uiState.update { it.copy(subjectColors = colors) }
             }
         }
+        viewModelScope.launch {
+            dataStore.customNotes.collect { notes ->
+                _uiState.update { it.copy(customNotes = notes) }
+            }
+        }
         loadInternal(force = false)
+    }
+
+    fun setTab(tab: HomeworkTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun setNoteFilter(filter: NoteFilter) {
+        _uiState.update { it.copy(noteFilter = filter) }
     }
 
     fun loadHomework() = loadInternal(force = true)
@@ -140,5 +192,96 @@ class HomeworkViewModel @Inject constructor(
         }
         cache.put(CacheKeys.HOMEWORK, updated)    // the screen follows via the cache flow
         viewModelScope.launch { repository.toggleComplete(homework.id, newState) }
+    }
+
+    fun saveCustomNote(
+        existingId: String?,
+        title: String,
+        description: String,
+        dueDate: String?,
+        dueTime: String?,
+        notifyEnabled: Boolean
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isBlank()) return
+        val cleanDesc = description.trim()
+        val now = System.currentTimeMillis()
+        val effectiveDate = dueDate?.takeIf { it.isNotBlank() }
+        val effectiveTime = if (effectiveDate != null) dueTime?.takeIf { it.isNotBlank() } else null
+        val effectiveNotify = notifyEnabled && effectiveDate != null
+
+        viewModelScope.launch {
+            val accId = dataStore.currentAccountId() ?: return@launch
+            val current = dataStore.getCustomNotesForAccount(accId)
+            val existing = existingId?.let { id -> current.firstOrNull { it.id == id } }
+            val scheduleChanged = existing == null ||
+                existing.dueDate != effectiveDate ||
+                existing.dueTime != effectiveTime ||
+                (!existing.notifyEnabled && effectiveNotify)
+
+            val savedNote = if (existing != null) {
+                existing.copy(
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    dueDate = effectiveDate,
+                    dueTime = effectiveTime,
+                    notifyEnabled = effectiveNotify,
+                    reminderSent = if (scheduleChanged) false else existing.reminderSent,
+                    updatedAtMillis = now
+                )
+            } else {
+                CustomNote(
+                    id = UUID.randomUUID().toString(),
+                    title = cleanTitle,
+                    description = cleanDesc,
+                    dueDate = effectiveDate,
+                    dueTime = effectiveTime,
+                    notifyEnabled = effectiveNotify,
+                    isCompleted = false,
+                    reminderSent = false,
+                    createdAtMillis = now,
+                    updatedAtMillis = now
+                )
+            }
+
+            val updatedList = if (existing != null) {
+                current.map { if (it.id == existing.id) savedNote else it }
+            } else {
+                current + savedNote
+            }
+            dataStore.saveCustomNotesForAccount(accId, updatedList)
+            scheduler.scheduleCustomNoteReminder(accId, savedNote)
+        }
+    }
+
+    fun toggleCustomNoteComplete(note: CustomNote) {
+        viewModelScope.launch {
+            val accId = dataStore.currentAccountId() ?: return@launch
+            val current = dataStore.getCustomNotesForAccount(accId)
+            val now = System.currentTimeMillis()
+            var updatedNote: CustomNote? = null
+            val updatedList = current.map { item ->
+                if (item.id == note.id) {
+                    item.copy(
+                        isCompleted = !item.isCompleted,
+                        updatedAtMillis = now
+                    ).also { updatedNote = it }
+                } else {
+                    item
+                }
+            }
+            dataStore.saveCustomNotesForAccount(accId, updatedList)
+            updatedNote?.let { scheduler.scheduleCustomNoteReminder(accId, it) }
+        }
+    }
+
+    fun deleteCustomNote(note: CustomNote) {
+        viewModelScope.launch {
+            val accId = dataStore.currentAccountId() ?: return@launch
+            val current = dataStore.getCustomNotesForAccount(accId)
+            val updatedList = current.filterNot { it.id == note.id }
+            dataStore.saveCustomNotesForAccount(accId, updatedList)
+            scheduler.cancelCustomNoteReminder(accId, note.id)
+        }
     }
 }

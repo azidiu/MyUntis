@@ -21,7 +21,11 @@ enum class NotifType(
     NEW_EXAM("exam", "new_exam", "Neue Prüfung",
         "Sobald ein neuer Prüfungstermin eingetragen wird", "exams"),
     NEW_MESSAGE("message", "new_message", "Neue Nachricht",
-        "Sobald eine neue Mitteilung von Schule oder Direktion eintrifft", "messages")
+        "Sobald eine neue Mitteilung von Schule oder Direktion eintrifft", "messages"),
+    CUSTOM_NOTES("custom_notes", "custom_notes", "Eigene Notizen",
+        "Erinnerungen für deine Notizen zu Datum und Uhrzeit", "homework_notes");
+
+    val isRemotePollType: Boolean get() = this != CUSTOM_NOTES
 }
 
 data class NotificationSettings(
@@ -30,6 +34,7 @@ data class NotificationSettings(
     val checkIntervalMinutes: Int = DEFAULT_CHECK_INTERVAL_MINUTES
 ) {
     val anyEnabled: Boolean get() = enabled.isNotEmpty()
+    val anyRemoteEnabled: Boolean get() = enabled.any { it.isRemotePollType }
     fun isOn(type: NotifType) = type in enabled
     val reminderText: String get() = "%02d:%02d".format(reminderMinutes / 60, reminderMinutes % 60)
     val intervalText: String get() = formatInterval(checkIntervalMinutes)
@@ -62,6 +67,13 @@ object NavRequests {
     const val EXTRA_ROUTE = "open_route"
     private val _route = MutableStateFlow<String?>(null)
     val route: StateFlow<String?> = _route
+
+    private val _openNotesTab = MutableStateFlow(false)
+    val openNotesTab: StateFlow<Boolean> = _openNotesTab
+
     fun request(route: String?) { _route.value = route }
     fun consume() { _route.value = null }
+
+    fun requestNotesTab() { _openNotesTab.value = true }
+    fun consumeNotesTab() { _openNotesTab.value = false }
 }

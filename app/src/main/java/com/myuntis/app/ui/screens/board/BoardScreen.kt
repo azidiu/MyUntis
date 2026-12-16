@@ -4,12 +4,15 @@ import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.net.Uri
 import androidx.annotation.DrawableRes
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -31,9 +34,12 @@ import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import com.myuntis.app.R
+import com.myuntis.app.ui.components.LinkifiedText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
@@ -56,6 +62,7 @@ import com.myuntis.app.data.repository.BoardSnapshot
 import com.myuntis.app.data.repository.PostDraft
 import com.myuntis.app.data.repository.errorMessage
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.io.File
@@ -407,20 +414,6 @@ fun BoardScreen(
         }
     }
 
-    if (showEditor) {
-        PostEditorDialog(
-            editing = editing,
-            subjects = ui.subjects,
-            busy = ui.busy,
-            pending = ui.pending,
-            onPick = viewModel::addFiles,
-            onRemovePending = viewModel::removePending,
-            onDismiss = { showEditor = false; viewModel.clearPending() },
-            onSave = { draft ->
-                viewModel.savePost(editing, draft) { showEditor = false }
-            }
-        )
-    }
 
     confirmDelete?.let { post ->
         AlertDialog(
@@ -470,105 +463,123 @@ fun BoardScreen(
         )
     }
 
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        topBar = {
-            TopAppBar(
-                title = {
-                    Column {
-                        Text("Schwarzes Brett", fontWeight = FontWeight.Bold)
-                        if (ui.className.isNotBlank()) {
-                            Text(
-                                ui.className,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+    Box(modifier = Modifier.fillMaxSize()) {
+        Scaffold(
+            snackbarHost = { SnackbarHost(snackbar) },
+            topBar = {
+                TopAppBar(
+                    title = {
+                        Column {
+                            Text("Schwarzes Brett", fontWeight = FontWeight.Bold)
+                            if (ui.className.isNotBlank()) {
+                                Text(
+                                    ui.className,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    },
+                    navigationIcon = {
+                        if (onBack != null) {
+                            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
+                        }
+                    }
+                )
+            },
+            floatingActionButton = {
+                if (ui.isStudent && ui.className.isNotBlank() && !showEditor) {
+                    ExtendedFloatingActionButton(
+                        onClick = { viewModel.clearPending(); editing = null; showEditor = true },
+                        modifier = Modifier.testTag("board_new_fab"),
+                        icon = { Icon(Icons.Outlined.Add, null) },
+                        text = { Text("Neu") }
+                    )
+                }
+            }
+        ) { padding ->
+            Box(Modifier.fillMaxSize().padding(padding)) {
+                when {
+                    !ui.isStudent -> InfoState(
+                        icon = Icons.Outlined.Lock,
+                        title = "Nur für Schüler",
+                        message = "Das Schwarze Brett ist nur für Schüler-Konten verfügbar."
+                    )
+                    ui.isLoading && ui.posts.isEmpty() ->
+                        CircularProgressIndicator(Modifier.align(Alignment.Center))
+                    else -> PullToRefreshBox(
+                        isRefreshing = ui.isRefreshing,
+                        onRefresh = viewModel::refresh,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        if (ui.error != null && ui.posts.isEmpty()) {
+                            BoxWithConstraints(Modifier.fillMaxSize()) {
+                                Column(
+                                    Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = maxHeight)
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(32.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.WifiOff, null, Modifier.size(48.dp),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
+                                    )
+                                    Spacer(Modifier.height(12.dp))
+                                    Text(ui.error ?: "", textAlign = TextAlign.Center)
+                                    Spacer(Modifier.height(16.dp))
+                                    Button(onClick = viewModel::refresh) { Text("Erneut versuchen") }
+                                }
+                            }
+                        } else {
+                            BoardContent(
+                                ui = ui,
+                                onSelectTab = viewModel::setTab,
+                                onFilter = viewModel::setFilter,
+                                onToggleDone = { id, done ->
+                                    viewModel.toggleDone(id, done)
+                                    if (done) scope.launch {
+                                        snackbar.currentSnackbarData?.dismiss()
+                                        val r = snackbar.showSnackbar(
+                                            message = "In „Erledigt“ verschoben",
+                                            actionLabel = "Rückgängig",
+                                            duration = SnackbarDuration.Short
+                                        )
+                                        if (r == SnackbarResult.ActionPerformed) viewModel.toggleDone(id, false)
+                                    }
+                                },
+                                onEdit = { viewModel.clearPending(); editing = it; showEditor = true },
+                                onDelete = { confirmDelete = it },
+                                onReport = { confirmReport = it },
+                                onVote = viewModel::vote,
+                                onOpenAttachment = viewModel::openAttachment,
+                                onSaveAttachment = viewModel::saveAttachment,
+                                onOpenStorage = viewModel::openStorage,
+                                loadFile = { viewModel.fileFor(it) },
+                                onPreview = { items, index -> viewer = ViewerState(items, index) }
                             )
                         }
                     }
-                },
-                navigationIcon = {
-                    if (onBack != null) {
-                        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück") }
-                    }
                 }
-            )
-        },
-        floatingActionButton = {
-            if (ui.isStudent && ui.className.isNotBlank()) {
-                ExtendedFloatingActionButton(
-                    onClick = { viewModel.clearPending(); editing = null; showEditor = true },
-                    modifier = Modifier.testTag("board_new_fab"),
-                    icon = { Icon(Icons.Outlined.Add, null) },
-                    text = { Text("Neu") }
-                )
             }
         }
-    ) { padding ->
-        Box(Modifier.fillMaxSize().padding(padding)) {
-            when {
-                !ui.isStudent -> InfoState(
-                    icon = Icons.Outlined.Lock,
-                    title = "Nur für Schüler",
-                    message = "Das Schwarze Brett ist nur für Schüler-Konten verfügbar."
-                )
-                ui.isLoading && ui.posts.isEmpty() ->
-                    CircularProgressIndicator(Modifier.align(Alignment.Center))
-                else -> PullToRefreshBox(
-                    isRefreshing = ui.isRefreshing,
-                    onRefresh = viewModel::refresh,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    if (ui.error != null && ui.posts.isEmpty()) {
-                        BoxWithConstraints(Modifier.fillMaxSize()) {
-                            Column(
-                                Modifier
-                                    .fillMaxWidth()
-                                    .heightIn(min = maxHeight)
-                                    .verticalScroll(rememberScrollState())
-                                    .padding(32.dp),
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center
-                            ) {
-                                Icon(
-                                    Icons.Outlined.WifiOff, null, Modifier.size(48.dp),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.5f)
-                                )
-                                Spacer(Modifier.height(12.dp))
-                                Text(ui.error ?: "", textAlign = TextAlign.Center)
-                                Spacer(Modifier.height(16.dp))
-                                Button(onClick = viewModel::refresh) { Text("Erneut versuchen") }
-                            }
-                        }
-                    } else {
-                        BoardContent(
-                            ui = ui,
-                            onSelectTab = viewModel::setTab,
-                            onFilter = viewModel::setFilter,
-                            onToggleDone = { id, done ->
-                                viewModel.toggleDone(id, done)
-                                if (done) scope.launch {
-                                    snackbar.currentSnackbarData?.dismiss()
-                                    val r = snackbar.showSnackbar(
-                                        message = "In „Erledigt“ verschoben",
-                                        actionLabel = "Rückgängig",
-                                        duration = SnackbarDuration.Short
-                                    )
-                                    if (r == SnackbarResult.ActionPerformed) viewModel.toggleDone(id, false)
-                                }
-                            },
-                            onEdit = { viewModel.clearPending(); editing = it; showEditor = true },
-                            onDelete = { confirmDelete = it },
-                            onReport = { confirmReport = it },
-                            onVote = viewModel::vote,
-                            onOpenAttachment = viewModel::openAttachment,
-                            onSaveAttachment = viewModel::saveAttachment,
-                            onOpenStorage = viewModel::openStorage,
-                            loadFile = { viewModel.fileFor(it) },
-                            onPreview = { items, index -> viewer = ViewerState(items, index) }
-                        )
-                    }
+
+        if (showEditor) {
+            PostEditorDialog(
+                editing = editing,
+                subjects = ui.subjects,
+                busy = ui.busy,
+                pending = ui.pending,
+                embedded = onBack == null,
+                onPick = viewModel::addFiles,
+                onRemovePending = viewModel::removePending,
+                onDismiss = { showEditor = false; viewModel.clearPending() },
+                onSave = { draft ->
+                    viewModel.savePost(editing, draft) { showEditor = false }
                 }
-            }
+            )
         }
     }
 }
@@ -933,8 +944,8 @@ private fun PostCard(
 
             // Body
             if (!post.body.isNullOrBlank()) {
-                Text(
-                    post.body,
+                LinkifiedText(
+                    text = post.body,
                     style = MaterialTheme.typography.bodyMedium,
                     maxLines = if (expanded) Int.MAX_VALUE else 3,
                     overflow = TextOverflow.Ellipsis,
@@ -1143,6 +1154,7 @@ private fun PostEditorDialog(
     subjects: List<String>,
     busy: Boolean,
     pending: List<PendingFile>,
+    embedded: Boolean,
     onPick: (List<Uri>, Int) -> Unit,
     onRemovePending: (String) -> Unit,
     onDismiss: () -> Unit,
@@ -1150,6 +1162,13 @@ private fun PostEditorDialog(
 ) {
     val isAuthor = editing == null || editing.author?.mine == true
     val existing = editing?.attachments.orEmpty()
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun dismissKeyboard() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
 
     var type by remember { mutableStateOf(editing?.type ?: "HOMEWORK") }
     var subject by remember { mutableStateOf(editing?.subject.orEmpty()) }
@@ -1168,176 +1187,268 @@ private fun PostEditorDialog(
         pending.filter { it.status == UploadStatus.DONE }.mapNotNull { it.fileId }
     val uploading = pending.any { it.status == UploadStatus.UPLOADING }
     val canSave = title.trim().isNotEmpty() && !busy && !uploading &&
-        (type != "FILE" || attachmentIds.isNotEmpty())
+        (type != "FILE" || attachmentIds.isEmpty().not())
 
-    if (showPicker) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = dueDate?.let {
-                runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
-            }
-        )
-        DatePickerDialog(
-            onDismissRequest = { showPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { ms ->
-                        dueDate = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()
-                    }
-                    showPicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Abbrechen") } }
-        ) { DatePicker(state = state) }
+    BackHandler {
+        dismissKeyboard()
+        when {
+            showPicker -> showPicker = false
+            !busy -> onDismiss()
+        }
     }
 
-    AlertDialog(
-        onDismissRequest = { if (!busy) onDismiss() },
-        title = { Text(if (editing == null) "Neuer Beitrag" else "Beitrag bearbeiten") },
-        text = {
-            Column(
-                Modifier.verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                if (isAuthor) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        items(TYPES) { (t, label) ->
-                            FilterChip(type == t, { type = t }, { Text(label) })
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = subject, onValueChange = { if (it.length <= 40) subject = it },
-                    label = { Text("Fach") }, singleLine = true, modifier = Modifier.fillMaxWidth()
-                )
-                if (subjects.isNotEmpty()) {
-                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        items(subjects) { s ->
-                            FilterChip(subject == s, { subject = if (subject == s) "" else s }, { Text(s) })
-                        }
-                    }
-                }
-
-                OutlinedTextField(
-                    value = title, onValueChange = { if (it.length <= 120) title = it },
-                    label = { Text("Titel (z. B. Aufgabe 3 + 4)") }, modifier = Modifier.fillMaxWidth()
-                )
-                OutlinedTextField(
-                    value = body, onValueChange = { if (it.length <= 4000) body = it },
-                    label = { Text("Beschreibung (optional)") }, minLines = 3, modifier = Modifier.fillMaxWidth()
-                )
-
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OutlinedButton(onClick = { showPicker = true }) {
-                        Icon(Icons.Outlined.Event, null, Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(
-                            dueDate?.let { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("EEE, dd.MM.yyyy", Locale.GERMAN)) }
-                                ?: "Fällig am …"
-                        )
-                    }
-                    if (dueDate != null) {
-                        IconButton(onClick = { dueDate = null }) { Icon(Icons.Outlined.Close, "Datum entfernen") }
-                    }
-                }
-
-                // ── Attachments ──────────────────────────────
-                Text("Anhänge (${attachmentIds.size}/$MAX_ATTACHMENTS)", style = MaterialTheme.typography.labelLarge)
-
-                existing.forEach { att ->
-                    val kept = att.id in keep
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(attachmentIcon(att.mime), null, Modifier.size(18.dp))
-                        Text(
-                            att.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.bodySmall,
-                            textDecoration = if (kept) TextDecoration.None else TextDecoration.LineThrough
-                        )
-                        if (isAuthor) {
-                            TextButton(onClick = { keep = if (kept) keep - att.id else keep + att.id }) {
-                                Text(if (kept) "Entfernen" else "Behalten")
-                            }
-                        }
-                    }
-                }
-
-                pending.forEach { p ->
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        when (p.status) {
-                            UploadStatus.UPLOADING -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
-                            UploadStatus.DONE -> Icon(
-                                Icons.Outlined.CheckCircle, null, Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.primary
-                            )
-                            UploadStatus.ERROR -> Icon(
-                                Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp),
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                        }
-                        Column(Modifier.weight(1f)) {
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                contentWindowInsets = if (embedded) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+                topBar = {
+                    TopAppBar(
+                        windowInsets = if (embedded) WindowInsets(0) else TopAppBarDefaults.windowInsets,
+                        title = {
                             Text(
-                                p.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
-                                style = MaterialTheme.typography.bodySmall
+                                text = if (editing == null) "Neuer Beitrag" else "Beitrag bearbeiten",
+                                fontWeight = FontWeight.Bold
                             )
-                            p.error?.let {
-                                Text(
-                                    it, style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.error
-                                )
+                        },
+                        navigationIcon = {
+                            IconButton(
+                                enabled = !busy,
+                                onClick = {
+                                    dismissKeyboard()
+                                    onDismiss()
+                                }
+                            ) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Abbrechen")
+                            }
+                        },
+                        actions = {
+                            FilledTonalButton(
+                                enabled = canSave,
+                                onClick = {
+                                    dismissKeyboard()
+                                    onSave(PostDraft(type, subject, title, body, dueDate, openEdit, attachmentIds))
+                                },
+                                modifier = Modifier.padding(end = 8.dp)
+                            ) {
+                                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                                else Text("Speichern")
                             }
                         }
-                        IconButton(onClick = { onRemovePending(p.localId) }, modifier = Modifier.size(32.dp)) {
-                            Icon(Icons.Outlined.Close, "Entfernen", Modifier.size(16.dp))
-                        }
-                    }
-                }
-
-                OutlinedButton(
-                    onClick = { launcher.launch(PICK_TYPES) },
-                    enabled = attachmentIds.size + pending.count { it.status != UploadStatus.DONE } < MAX_ATTACHMENTS
-                ) {
-                    Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Datei anhängen")
-                }
-                Text(
-                    "Fotos, PDF, Word, Excel, PowerPoint · max. 10 MB pro Datei",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                if (type == "FILE" && attachmentIds.isEmpty()) {
-                    Text(
-                        "Ein Datei-Beitrag braucht mindestens einen Anhang.",
-                        style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error
                     )
                 }
+            ) { padding ->
+                Column(
+                    Modifier
+                        .fillMaxSize()
+                        .padding(padding)
+                        .imePadding()
+                        .verticalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    if (isAuthor) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            items(TYPES) { (t, label) ->
+                                FilterChip(type == t, { type = t }, { Text(label) })
+                            }
+                        }
+                    }
 
-                if (isAuthor) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Column(Modifier.weight(1f)) {
-                            Text("Andere dürfen ergänzen", style = MaterialTheme.typography.bodyMedium)
+                    OutlinedTextField(
+                        value = subject, onValueChange = { if (it.length <= 40) subject = it },
+                        label = { Text("Fach") }, singleLine = true, modifier = Modifier.fillMaxWidth()
+                    )
+                    if (subjects.isNotEmpty()) {
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            items(subjects) { s ->
+                                FilterChip(subject == s, { subject = if (subject == s) "" else s }, { Text(s) })
+                            }
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = title, onValueChange = { if (it.length <= 120) title = it },
+                        label = { Text("Titel (z. B. Aufgabe 3 + 4)") }, modifier = Modifier.fillMaxWidth()
+                    )
+                    OutlinedTextField(
+                        value = body, onValueChange = { if (it.length <= 4000) body = it },
+                        label = { Text("Beschreibung (optional)") }, minLines = 3, modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = {
+                            dismissKeyboard()
+                            showPicker = true
+                        }) {
+                            Icon(Icons.Outlined.Event, null, Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
                             Text(
-                                "Text und Datum ändern, Dateien hinzufügen. Löschen darfst nur du.",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                                dueDate?.let { LocalDate.parse(it).format(DateTimeFormatter.ofPattern("EEE, dd.MM.yyyy", Locale.GERMAN)) }
+                                    ?: "Fällig am …"
                             )
                         }
-                        Switch(checked = openEdit, onCheckedChange = { openEdit = it })
+                        if (dueDate != null) {
+                            IconButton(onClick = { dueDate = null }) { Icon(Icons.Outlined.Close, "Datum entfernen") }
+                        }
+                    }
+
+                    // ── Attachments ──────────────────────────────
+                    Text("Anhänge (${attachmentIds.size}/$MAX_ATTACHMENTS)", style = MaterialTheme.typography.labelLarge)
+
+                    existing.forEach { att ->
+                        val kept = att.id in keep
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Icon(attachmentIcon(att.mime), null, Modifier.size(18.dp))
+                            Text(
+                                att.name, Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall,
+                                textDecoration = if (kept) TextDecoration.None else TextDecoration.LineThrough
+                            )
+                            if (isAuthor) {
+                                TextButton(onClick = { keep = if (kept) keep - att.id else keep + att.id }) {
+                                    Text(if (kept) "Entfernen" else "Behalten")
+                                }
+                            }
+                        }
+                    }
+
+                    pending.forEach { p ->
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            when (p.status) {
+                                UploadStatus.UPLOADING -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                                UploadStatus.DONE -> Icon(
+                                    Icons.Outlined.CheckCircle, null, Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.primary
+                                )
+                                UploadStatus.ERROR -> Icon(
+                                    Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp),
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                            }
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    p.name, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                p.error?.let {
+                                    Text(
+                                        it, style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                            }
+                            IconButton(onClick = { onRemovePending(p.localId) }, modifier = Modifier.size(32.dp)) {
+                                Icon(Icons.Outlined.Close, "Entfernen", Modifier.size(16.dp))
+                            }
+                        }
+                    }
+
+                    OutlinedButton(
+                        onClick = { launcher.launch(PICK_TYPES) },
+                        enabled = attachmentIds.size + pending.count { it.status != UploadStatus.DONE } < MAX_ATTACHMENTS
+                    ) {
+                        Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Datei anhängen")
+                    }
+                    Text(
+                        "Fotos, PDF, Word, Excel, PowerPoint · max. 10 MB pro Datei",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (type == "FILE" && attachmentIds.isEmpty()) {
+                        Text(
+                            "Ein Datei-Beitrag braucht mindestens einen Anhang.",
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.error
+                        )
+                    }
+
+                    if (isAuthor) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                Text("Andere dürfen ergänzen", style = MaterialTheme.typography.bodyMedium)
+                                Text(
+                                    "Text und Datum ändern, Dateien hinzufügen. Löschen darfst nur du.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            Switch(checked = openEdit, onCheckedChange = { openEdit = it })
+                        }
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                enabled = canSave,
-                onClick = { onSave(PostDraft(type, subject, title, body, dueDate, openEdit, attachmentIds)) }
-            ) {
-                if (busy) CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
-                else Text("Speichern")
+
+            if (showPicker) {
+                val state = rememberDatePickerState(
+                    initialSelectedDateMillis = dueDate?.let {
+                        runCatching { LocalDate.parse(it).atStartOfDay(ZoneOffset.UTC).toInstant().toEpochMilli() }.getOrNull()
+                    }
+                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null
+                        ) {
+                            dismissKeyboard()
+                            showPicker = false
+                        }
+                        .padding(horizontal = 12.dp, vertical = 16.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Surface(
+                        shape = RoundedCornerShape(28.dp),
+                        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        tonalElevation = 6.dp,
+                        shadowElevation = 8.dp,
+                        modifier = Modifier
+                            .widthIn(max = 400.dp)
+                            .fillMaxWidth()
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null
+                            ) {}
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .verticalScroll(rememberScrollState())
+                                .padding(bottom = 12.dp)
+                        ) {
+                            DatePicker(
+                                state = state,
+                                showModeToggle = false
+                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp),
+                                horizontalArrangement = Arrangement.End
+                            ) {
+                                TextButton(onClick = {
+                                    dismissKeyboard()
+                                    showPicker = false
+                                }) { Text("Abbrechen") }
+                                Spacer(Modifier.width(8.dp))
+                                TextButton(onClick = {
+                                    dismissKeyboard()
+                                    state.selectedDateMillis?.let { ms ->
+                                        dueDate = Instant.ofEpochMilli(ms).atZone(ZoneOffset.UTC).toLocalDate().toString()
+                                    }
+                                    showPicker = false
+                                }) { Text("OK") }
+                            }
+                        }
+                    }
+                }
             }
-        },
-        dismissButton = { OutlinedButton(onClick = onDismiss, enabled = !busy) { Text("Abbrechen") } }
-    )
+        }
+    }
 }
 
 @Composable

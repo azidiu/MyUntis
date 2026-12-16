@@ -12,6 +12,7 @@ import com.myuntis.app.data.repository.HomeworkRepository
 import com.myuntis.app.data.repository.MessagesRepository
 import com.myuntis.app.data.repository.SessionManager
 import com.myuntis.app.domain.model.ClassRegEntry
+import com.myuntis.app.domain.model.CustomNote
 import com.myuntis.app.domain.model.Exam
 import com.myuntis.app.domain.model.Message
 import com.myuntis.app.domain.model.SubjectWithGrades
@@ -59,6 +60,9 @@ class NotificationChecker @Inject constructor(
             if (s.isOn(NotifType.HOMEWORK_TAB) || s.isOn(NotifType.HOMEWORK_BOARD)) {
                 launch { notes += guarded("Hausaufgaben") { checkHomework(s, accId) } }
             }
+            if (s.isOn(NotifType.CUSTOM_NOTES)) {
+                launch { notes += guarded("Notizen") { checkDueCustomNotes(accId) } }
+            }
         }
         finish(notes)
     }
@@ -68,6 +72,20 @@ class NotificationChecker @Inject constructor(
         val (s, accId) = prepare() ?: return
         if (!s.isOn(NotifType.HOMEWORK_TAB) && !s.isOn(NotifType.HOMEWORK_BOARD)) return
         finish(listOf(guarded("Hausaufgaben") { checkHomework(s, accId) }))
+    }
+
+    /** Scheduled per-note reminder. */
+    suspend fun runCustomNoteReminder(accountId: String, noteId: String) {
+        val s = dataStore.notificationSettings.first()
+        if (!s.isOn(NotifType.CUSTOM_NOTES)) return
+        if (!notifier.canNotify()) return
+        val notes = dataStore.getCustomNotesForAccount(accountId)
+        val note = notes.firstOrNull { it.id == noteId } ?: return
+        if (note.isCompleted || !note.notifyEnabled || note.reminderSent) return
+
+        showCustomNoteNotification(accountId, note)
+        val updated = notes.map { if (it.id == noteId) it.copy(reminderSent = true) else it }
+        dataStore.saveCustomNotesForAccount(accountId, updated)
     }
 
     suspend fun recordStatus(text: String) {
@@ -89,7 +107,9 @@ class NotificationChecker @Inject constructor(
         if (!notifier.canNotify()) {
             recordStatus("Benachrichtigungen im System ausgeschaltet"); return null
         }
-        sessionManager.ensureFresh()      // fresh process → logs in again if needed
+        if (s.anyRemoteEnabled) {
+            sessionManager.ensureFresh()      // fresh process → logs in again if needed
+        }
         return s to accId
     }
 
@@ -289,6 +309,45 @@ class NotificationChecker @Inject constructor(
 
         dataStore.saveReminded(accId, reminded)
         return parts.joinToString(", ")
+    }
+
+    // ─────────────────────────────────────────────────────────
+    // Local custom notes (fallback if scheduled job missed)
+    // ─────────────────────────────────────────────────────────
+    private suspend fun checkDueCustomNotes(accId: String): String {
+        val notes = dataStore.getCustomNotesForAccount(accId)
+        val now = LocalDateTime.now()
+        val due = notes.filter { note ->
+            !note.isCompleted &&
+                note.notifyEnabled &&
+                !note.reminderSent &&
+                note.reminderDateTime()?.let { !it.isAfter(now) } == true
+        }
+        if (due.isEmpty()) return "Notizen: keine fällig"
+
+        due.forEach { showCustomNoteNotification(accId, it) }
+        val dueIds = due.map { it.id }.toSet()
+        dataStore.saveCustomNotesForAccount(
+            accId,
+            notes.map { if (it.id in dueIds) it.copy(reminderSent = true) else it }
+        )
+        return "Notizen: ${due.size} gemeldet"
+    }
+
+    private fun showCustomNoteNotification(accountId: String, note: CustomNote) {
+        val details = buildList {
+            note.formattedDateTime()?.let { add("Fällig: $it") }
+            note.description.trim().takeIf { it.isNotBlank() }?.let { add(it.take(120)) }
+        }.ifEmpty { listOf("Erinnerung für deine Notiz") }
+        val notifId = NotifType.CUSTOM_NOTES.ordinal * 100_000 +
+            ((accountId.hashCode() * 31 + note.id.hashCode()) and 0x0FFF)
+        notifier.show(
+            type = NotifType.CUSTOM_NOTES,
+            id = notifId,
+            title = note.title,
+            lines = details,
+            route = NotifType.CUSTOM_NOTES.route
+        )
     }
 
     // ─────────────────────────────────────────────────────────

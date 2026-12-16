@@ -25,6 +25,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -115,9 +116,10 @@ private fun LoginContent(
     canGoBack: Boolean,
     onBack: () -> Unit
 ) {
-    val focusManager     = LocalFocusManager.current
-    val usernameFocus    = remember { FocusRequester() }
-    val passwordFocus    = remember { FocusRequester() }
+    val focusManager       = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+    val usernameFocus      = remember { FocusRequester() }
+    val passwordFocus      = remember { FocusRequester() }
 
     LaunchedEffect(uiState.selectedSchool) {
         if (uiState.selectedSchool != null) {
@@ -286,7 +288,11 @@ private fun LoginContent(
                             imeAction    = ImeAction.Done
                         ),
                         keyboardActions = KeyboardActions(
-                            onDone = { focusManager.clearFocus(); onLogin() }
+                            onDone = {
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                                onLogin()
+                            }
                         ),
                         shape = RoundedCornerShape(12.dp)
                     )
@@ -316,7 +322,11 @@ private fun LoginContent(
                 // ── Login button ──────────────────────────────
                 if (uiState.selectedSchool != null) {
                     Button(
-                        onClick  = { focusManager.clearFocus(); onLogin() },
+                        onClick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onLogin()
+                        },
                         enabled  = !isLoggingIn,
                         modifier = Modifier
                             .fillMaxWidth()

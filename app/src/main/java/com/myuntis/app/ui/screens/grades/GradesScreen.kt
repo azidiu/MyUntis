@@ -16,6 +16,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -57,6 +58,7 @@ import com.myuntis.app.domain.model.AbsenceLessonBreakdown
 import com.myuntis.app.domain.model.AbsenceStatistics
 import com.myuntis.app.domain.model.AbsenceSubjectSummary
 import com.myuntis.app.domain.model.GradeEntry
+import com.myuntis.app.domain.model.GradeSubjectSort
 import com.myuntis.app.domain.model.SubjectWithGrades
 import androidx.compose.ui.text.style.TextDecoration
 import java.time.format.DateTimeFormatter
@@ -271,7 +273,7 @@ private fun GradesContent(uiState: GradesUiState, viewModel: GradesViewModel) {
 
         when (uiState.activeStatsTab) {
             StatsTab.REGISTER -> RegisterTab(uiState, viewModel)
-            StatsTab.ANALYSE  -> AnalyseTab(uiState)
+            StatsTab.ANALYSE  -> AnalyseTab(uiState, viewModel::setSubjectSort)
         }
     }
 }
@@ -908,7 +910,10 @@ private fun GoalText(goal: GoalResult, count: Int) {
 // ANALYSE TAB (Responsive 2-column on Tablet)
 // =============================================================
 @Composable
-private fun AnalyseTab(uiState: GradesUiState) {
+private fun AnalyseTab(
+    uiState: GradesUiState,
+    onSortChange: (GradeSubjectSort) -> Unit
+) {
     val counts = uiState.gradeCounts
     val total = counts.sumOf { it.second }
     val bucketColors = gradeBucketColors()
@@ -926,7 +931,7 @@ private fun AnalyseTab(uiState: GradesUiState) {
                 verticalAlignment = Alignment.Top
             ) {
                 DistributionCard(counts, total, bucketColors, Modifier.weight(1f))
-                SubjectAveragesCard(uiState, Modifier.weight(1f))
+                SubjectAveragesCard(uiState, onSortChange, Modifier.weight(1f))
             }
         } else {
             Column(
@@ -938,7 +943,7 @@ private fun AnalyseTab(uiState: GradesUiState) {
                 verticalArrangement = Arrangement.spacedBy(16.dp)
             ) {
                 DistributionCard(counts, total, bucketColors, Modifier.fillMaxWidth())
-                SubjectAveragesCard(uiState, Modifier.fillMaxWidth())
+                SubjectAveragesCard(uiState, onSortChange, Modifier.fillMaxWidth())
             }
         }
     }
@@ -998,7 +1003,13 @@ private fun DistributionCard(
 }
 
 @Composable
-private fun SubjectAveragesCard(uiState: GradesUiState, modifier: Modifier) {
+private fun SubjectAveragesCard(
+    uiState: GradesUiState,
+    onSortChange: (GradeSubjectSort) -> Unit,
+    modifier: Modifier
+) {
+    var sortMenuExpanded by remember { mutableStateOf(false) }
+
     Card(
         modifier  = modifier,
         shape     = RoundedCornerShape(20.dp),
@@ -1007,9 +1018,61 @@ private fun SubjectAveragesCard(uiState: GradesUiState, modifier: Modifier) {
         elevation = CardDefaults.cardElevation(1.dp)
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text("Fach-Übersicht", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(bottom = 10.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(bottom = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Fach-Übersicht",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold
+                )
 
-            uiState.subjects.filter { it.entries.isNotEmpty() || uiState.sim[it.lessonId].orEmpty().isNotEmpty() }.forEach { subject ->
+                Box {
+                    FilterChip(
+                        selected = uiState.subjectSort != GradeSubjectSort.ALPHABETICAL,
+                        onClick = { sortMenuExpanded = true },
+                        modifier = Modifier.testTag("grades_sort_button"),
+                        leadingIcon = {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.Sort,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = uiState.subjectSort.shortLabel,
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    )
+
+                    DropdownMenu(
+                        expanded = sortMenuExpanded,
+                        onDismissRequest = { sortMenuExpanded = false }
+                    ) {
+                        GradeSubjectSort.entries.forEach { option ->
+                            DropdownMenuItem(
+                                text = { Text(option.label) },
+                                trailingIcon = if (uiState.subjectSort == option) {
+                                    { Icon(Icons.Outlined.Check, contentDescription = null) }
+                                } else null,
+                                modifier = Modifier.testTag("grades_sort_${option.key}"),
+                                onClick = {
+                                    sortMenuExpanded = false
+                                    onSortChange(option)
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+
+            uiState.sortedSubjectsForOverview.forEach { subject ->
                 val avg = uiState.averageOf(subject)
                 Row(
                     modifier = Modifier.fillMaxWidth().padding(vertical = 5.dp),

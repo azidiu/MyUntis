@@ -22,12 +22,17 @@ class NotificationWorker(
     }
 
     override suspend fun doWork(): Result {
+        val customNoteId = inputData.getString(KEY_CUSTOM_NOTE_ID)
+        val customNoteAccountId = inputData.getString(KEY_CUSTOM_NOTE_ACCOUNT_ID)
         val reminder = inputData.getBoolean(KEY_REMINDER, false)
         val force    = inputData.getBoolean(KEY_FORCE, false)
         val fastChain = inputData.getBoolean(KEY_FAST_CHAIN, false)
         return try {
             val deps = EntryPointAccessors.fromApplication(applicationContext, Deps::class.java)
             when {
+                !customNoteId.isNullOrBlank() && !customNoteAccountId.isNullOrBlank() -> {
+                    deps.checker().runCustomNoteReminder(customNoteAccountId, customNoteId)
+                }
                 // Exact-time job: only the homework reminders (also fine while the app is open)
                 reminder -> deps.checker().runReminders()
                 // Periodic / fast-interval job: stays quiet while the user is in the app (unless "Jetzt prüfen")
@@ -59,5 +64,7 @@ class NotificationWorker(
         const val KEY_FORCE = "force"
         const val KEY_REMINDER = "reminder"
         const val KEY_FAST_CHAIN = "fast_chain"
+        const val KEY_CUSTOM_NOTE_ID = "custom_note_id"
+        const val KEY_CUSTOM_NOTE_ACCOUNT_ID = "custom_note_account_id"
     }
 }

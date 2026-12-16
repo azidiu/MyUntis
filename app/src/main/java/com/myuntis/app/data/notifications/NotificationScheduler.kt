@@ -10,6 +10,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.myuntis.app.data.local.DataStoreManager
+import com.myuntis.app.domain.model.CustomNote
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.first
 import java.time.Duration
@@ -32,7 +33,7 @@ class NotificationScheduler @Inject constructor(
     suspend fun sync(replaceInterval: Boolean = false) {
         val wm = WorkManager.getInstance(context)
         val s = dataStore.notificationSettings.first()
-        if (!s.anyEnabled) {
+        if (!s.anyRemoteEnabled) {
             wm.cancelUniqueWork(WORK_NAME)
             wm.cancelUniqueWork(FAST_CHECK_WORK)
             wm.cancelUniqueWork(REMINDER_WORK)
@@ -63,7 +64,7 @@ class NotificationScheduler @Inject constructor(
     /** Schedules the next fast (<15 min) check if fast polling is active. */
     suspend fun scheduleNextFastCheckIfNeeded() {
         val s = dataStore.notificationSettings.first()
-        if (!s.anyEnabled) return
+        if (!s.anyRemoteEnabled) return
         val intervalMin = s.checkIntervalMinutes.coerceIn(5, 240)
         if (intervalMin < 15) {
             scheduleFastCheck(intervalMin, replace = true)
@@ -120,9 +121,40 @@ class NotificationScheduler @Inject constructor(
         WorkManager.getInstance(context).enqueue(request)
     }
 
+    /** Schedules or cancels a local notification for a custom note (offline-capable). */
+    fun scheduleCustomNoteReminder(accountId: String, note: CustomNote) {
+        val wm = WorkManager.getInstance(context)
+        val workName = customNoteWorkName(accountId, note.id)
+        if (!note.notifyEnabled || note.isCompleted || note.reminderSent) {
+            wm.cancelUniqueWork(workName)
+            return
+        }
+        val target = note.reminderDateTime() ?: run {
+            wm.cancelUniqueWork(workName)
+            return
+        }
+        val delayMs = Duration.between(LocalDateTime.now(), target).toMillis().coerceAtLeast(0L)
+        val request = OneTimeWorkRequestBuilder<NotificationWorker>()
+            .setInitialDelay(delayMs, TimeUnit.MILLISECONDS)
+            .setInputData(
+                workDataOf(
+                    NotificationWorker.KEY_CUSTOM_NOTE_ID to note.id,
+                    NotificationWorker.KEY_CUSTOM_NOTE_ACCOUNT_ID to accountId
+                )
+            )
+            .build()
+        wm.enqueueUniqueWork(workName, ExistingWorkPolicy.REPLACE, request)
+    }
+
+    fun cancelCustomNoteReminder(accountId: String, noteId: String) {
+        WorkManager.getInstance(context).cancelUniqueWork(customNoteWorkName(accountId, noteId))
+    }
+
     companion object {
         const val WORK_NAME = "notification_check"
         const val FAST_CHECK_WORK = "notification_fast_check"
         const val REMINDER_WORK = "homework_reminder"
+        fun customNoteWorkName(accountId: String, noteId: String) =
+            "custom_note_${accountId}_$noteId"
     }
 }

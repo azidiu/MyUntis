@@ -8,6 +8,7 @@ import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -20,6 +21,7 @@ import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -264,8 +266,27 @@ private fun MensaContent(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 600.dp
+        val listState = rememberLazyListState()
+        var lastAutoScrolledWeek by rememberSaveable { mutableStateOf<Int?>(null) }
+
+        LaunchedEffect(ui.weekOffset, entries.size, isTablet) {
+            if (entries.isNotEmpty() && lastAutoScrolledWeek != ui.weekOffset) {
+                val targetIndex = computeMensaScrollIndex(
+                    entryDates = entries.map { it.second },
+                    today = today,
+                    isTablet = isTablet
+                )
+                if (targetIndex != null) {
+                    listState.animateScrollToItem(targetIndex)
+                } else if (lastAutoScrolledWeek != null) {
+                    listState.animateScrollToItem(0)
+                }
+                lastAutoScrolledWeek = ui.weekOffset
+            }
+        }
 
         LazyColumn(
+            state = listState,
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -375,6 +396,23 @@ private fun MensaContent(
             }
         }
     }
+}
+
+internal fun computeMensaScrollIndex(
+    entryDates: List<LocalDate?>,
+    today: LocalDate,
+    isTablet: Boolean,
+    headerItemCount: Int = 2
+): Int? {
+    if (entryDates.isEmpty()) return null
+    val todayIdx = entryDates.indexOfFirst { it == today }
+    val targetIdx = if (todayIdx >= 0) {
+        todayIdx
+    } else {
+        entryDates.indexOfFirst { it != null && !it.isBefore(today) }
+    }
+    if (targetIdx <= 0) return null
+    return headerItemCount + if (isTablet) targetIdx / 2 else targetIdx
 }
 
 // =============================================================

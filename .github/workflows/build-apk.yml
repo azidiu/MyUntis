@@ -24,17 +24,36 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
-      - name: Prepare Debug Keystore
+      - name: Check Fixed Keystore
+        id: fixed-ks
         env:
           DEBUG_KEYSTORE_B64: ${{ secrets.DEBUG_KEYSTORE_BASE64 }}
         run: |
           if [ -n "$DEBUG_KEYSTORE_B64" ]; then
             printf '%s' "$DEBUG_KEYSTORE_B64" | tr -d '\r\n ' | base64 -d > debug.keystore
+            echo "fixed=true" >> "$GITHUB_OUTPUT"
           elif [ -f debug.keystore.base64 ]; then
             tr -d '\r\n ' < debug.keystore.base64 | base64 -d > debug.keystore
+            echo "fixed=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::error::Weder Secret DEBUG_KEYSTORE_BASE64 noch debug.keystore.base64 gefunden. Ohne festen Keystore entstehen Signatur-Konflikte beim App-Update."
-            exit 1
+            echo "fixed=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Restore Cached Debug Keystore
+        if: steps.fixed-ks.outputs.fixed != 'true'
+        uses: actions/cache@v4
+        with:
+          path: debug.keystore
+          key: myuntis-debug-keystore-v1
+
+      - name: Ensure Debug Keystore
+        run: |
+          if [ ! -f debug.keystore ]; then
+            echo "::warning::Kein Secret DEBUG_KEYSTORE_BASE64 gesetzt – erzeuge Fallback-Keystore und speichere ihn im Actions-Cache (7 Tage Vorhaltezeit). Für dauerhafte Signatur bitte DEBUG_KEYSTORE_BASE64 in den Repo-Secrets hinterlegen."
+            keytool -genkeypair -v -keystore debug.keystore \
+              -storepass android -alias androiddebugkey -keypass android \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -dname "CN=Android Debug,O=Android,C=US"
           fi
           keytool -list -keystore debug.keystore -storepass android
 

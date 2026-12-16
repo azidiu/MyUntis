@@ -33,57 +33,162 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myuntis.app.R
+import com.myuntis.app.data.notifications.NavRequests
+import com.myuntis.app.domain.model.CustomNote
 import com.myuntis.app.domain.model.Homework
 import com.myuntis.app.domain.model.daysUntilDue
 import com.myuntis.app.domain.model.isOverdue
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun HomeworkScreen(viewModel: HomeworkViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val openNotesTab by NavRequests.openNotesTab.collectAsStateWithLifecycle()
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    LaunchedEffect(openNotesTab) {
+        if (openNotesTab) {
+            viewModel.setTab(HomeworkTab.NOTES)
+            NavRequests.consumeNotesTab()
+        }
+    }
 
-        // ── Top bar ──────────────────────────────────────────
-        HomeworkTopBar(
-            openCount = uiState.openCount
-        )
+    var showNoteDialog by remember { mutableStateOf(false) }
+    var editingNote by remember { mutableStateOf<CustomNote?>(null) }
 
-        // ── Filter chips ─────────────────────────────────────
-        FilterRow(
-            active   = uiState.activeFilter,
-            onSelect = viewModel::setFilter
-        )
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
 
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+            // ── Top bar with right-side switch menu ──────────
+            HomeworkTopBar(
+                activeTab = uiState.activeTab,
+                openHomeworkCount = uiState.openCount,
+                openNotesCount = uiState.openNotesCount,
+                onSelectTab = viewModel::setTab,
+                onCreateNote = {
+                    viewModel.setTab(HomeworkTab.NOTES)
+                    editingNote = null
+                    showNoteDialog = true
+                }
+            )
 
-        // ── Content with Pull-to-Refresh ──────────────────────
-        PullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = viewModel::loadHomework,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            when {
-                uiState.isLoading -> HomeworkLoadingState()
-
-                uiState.errorMessage != null -> HomeworkErrorState(
-                    message = uiState.errorMessage!!,
-                    onRetry = viewModel::loadHomework
-                )
-
-                uiState.filteredHomework.isEmpty() -> HomeworkEmptyState(
-                    filter = uiState.activeFilter
-                )
-
-                else -> HomeworkList(
-                    grouped       = uiState.groupedByDate,
-                    subjectColors = uiState.subjectColors,
-                    onToggle      = viewModel::toggleComplete
-                )
+            // ── Shared top tabs: Hausaufgaben / Notizen ──────
+            PrimaryTabRow(selectedTabIndex = uiState.activeTab.ordinal) {
+                HomeworkTab.entries.forEach { tab ->
+                    val selected = uiState.activeTab == tab
+                    val count = if (tab == HomeworkTab.HOMEWORK) uiState.openCount else uiState.openNotesCount
+                    val title = if (count > 0) "${tab.label} ($count)" else tab.label
+                    Tab(
+                        selected = selected,
+                        onClick = { viewModel.setTab(tab) },
+                        modifier = Modifier.testTag("homework_tab_${tab.name.lowercase()}"),
+                        text = {
+                            Text(
+                                text = title,
+                                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    )
+                }
             }
+
+            when (uiState.activeTab) {
+                HomeworkTab.HOMEWORK -> {
+                    // ── Filter chips ─────────────────────────
+                    FilterRow(
+                        active = uiState.activeFilter,
+                        onSelect = viewModel::setFilter
+                    )
+
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+
+                    // ── Content with Pull-to-Refresh ─────────
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshing,
+                        onRefresh = viewModel::loadHomework,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        when {
+                            uiState.isLoading -> HomeworkLoadingState()
+
+                            uiState.errorMessage != null -> HomeworkErrorState(
+                                message = uiState.errorMessage!!,
+                                onRetry = viewModel::loadHomework
+                            )
+
+                            uiState.filteredHomework.isEmpty() -> HomeworkEmptyState(
+                                filter = uiState.activeFilter
+                            )
+
+                            else -> HomeworkList(
+                                grouped = uiState.groupedByDate,
+                                subjectColors = uiState.subjectColors,
+                                onToggle = viewModel::toggleComplete
+                            )
+                        }
+                    }
+                }
+
+                HomeworkTab.NOTES -> {
+                    NotesTabContent(
+                        uiState = uiState,
+                        onSelectFilter = viewModel::setNoteFilter,
+                        onToggleComplete = viewModel::toggleCustomNoteComplete,
+                        onEditNote = { note ->
+                            editingNote = note
+                            showNoteDialog = true
+                        },
+                        onDeleteNote = viewModel::deleteCustomNote,
+                        onAddNote = {
+                            editingNote = null
+                            showNoteDialog = true
+                        }
+                    )
+                }
+            }
+        }
+
+        if (uiState.activeTab == HomeworkTab.NOTES && !showNoteDialog) {
+            ExtendedFloatingActionButton(
+                onClick = {
+                    editingNote = null
+                    showNoteDialog = true
+                },
+                icon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                text = { Text("Neue Notiz") },
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(16.dp)
+                    .testTag("add_note_fab")
+            )
+        }
+
+        if (showNoteDialog) {
+            NoteEditorDialog(
+                editing = editingNote,
+                onDismiss = {
+                    showNoteDialog = false
+                    editingNote = null
+                },
+                onSave = { title, description, dueDate, dueTime, notifyEnabled ->
+                    viewModel.saveCustomNote(
+                        existingId = editingNote?.id,
+                        title = title,
+                        description = description,
+                        dueDate = dueDate,
+                        dueTime = dueTime,
+                        notifyEnabled = notifyEnabled
+                    )
+                    showNoteDialog = false
+                    editingNote = null
+                }
+            )
         }
     }
 }
@@ -93,26 +198,91 @@ fun HomeworkScreen(viewModel: HomeworkViewModel = hiltViewModel()) {
 // =============================================================
 @Composable
 private fun HomeworkTopBar(
-    openCount: Int
+    activeTab: HomeworkTab,
+    openHomeworkCount: Int,
+    openNotesCount: Int,
+    onSelectTab: (HomeworkTab) -> Unit,
+    onCreateNote: () -> Unit
 ) {
+    var menuExpanded by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
+
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column {
+        Column(modifier = Modifier.weight(1f)) {
             Text(
-                text       = "Hausaufgaben",
-                style      = MaterialTheme.typography.headlineSmall,
+                text = if (activeTab == HomeworkTab.HOMEWORK) "Hausaufgaben" else "Eigene Notizen",
+                style = MaterialTheme.typography.headlineSmall,
                 fontWeight = FontWeight.Bold
             )
-            AnimatedVisibility(visible = openCount > 0) {
+            val subtitle = when (activeTab) {
+                HomeworkTab.HOMEWORK -> if (openHomeworkCount > 0) "$openHomeworkCount offen" else ""
+                HomeworkTab.NOTES -> if (openNotesCount > 0) "$openNotesCount offen · lokal auf Gerät" else "Lokal auf Gerät gespeichert"
+            }
+            AnimatedVisibility(visible = subtitle.isNotEmpty()) {
                 Text(
-                    text  = "$openCount offen",
+                    text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
+                )
+            }
+        }
+
+        Box {
+            IconButton(
+                onClick = { menuExpanded = true },
+                modifier = Modifier.testTag("homework_top_menu_button")
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.MoreVert,
+                    contentDescription = "Menü öffnen"
+                )
+            }
+            DropdownMenu(
+                expanded = menuExpanded,
+                onDismissRequest = { menuExpanded = false }
+            ) {
+                DropdownMenuItem(
+                    text = { Text("Hausaufgaben") },
+                    leadingIcon = { Icon(Icons.Outlined.Assignment, contentDescription = null) },
+                    trailingIcon = if (activeTab == HomeworkTab.HOMEWORK) {
+                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                    } else null,
+                    modifier = Modifier.testTag("homework_menu_homework"),
+                    onClick = {
+                        menuExpanded = false
+                        onSelectTab(HomeworkTab.HOMEWORK)
+                    }
+                )
+                DropdownMenuItem(
+                    text = { Text("Eigene Notizen") },
+                    leadingIcon = { Icon(Icons.Outlined.EditNote, contentDescription = null) },
+                    trailingIcon = if (activeTab == HomeworkTab.NOTES) {
+                        { Icon(Icons.Outlined.Check, contentDescription = null) }
+                    } else null,
+                    modifier = Modifier.testTag("homework_menu_notes"),
+                    onClick = {
+                        menuExpanded = false
+                        onSelectTab(HomeworkTab.NOTES)
+                    }
+                )
+                HorizontalDivider()
+                DropdownMenuItem(
+                    text = { Text("Neue Notiz erstellen") },
+                    leadingIcon = { Icon(Icons.Outlined.Add, contentDescription = null) },
+                    modifier = Modifier.testTag("homework_menu_add_note"),
+                    onClick = {
+                        menuExpanded = false
+                        scope.launch {
+                            delay(50)
+                            onCreateNote()
+                        }
+                    }
                 )
             }
         }

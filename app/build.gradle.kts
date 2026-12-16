@@ -23,8 +23,8 @@ android {
         applicationId = "com.aistudio.myuntis.kzmwpq"
         minSdk = 26
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.0.2"
+        versionCode = 4
+        versionName = "1.0.3"
         val gitCommit = System.getenv("GITHUB_SHA")
             ?.trim()
             ?.replace("\"", "")

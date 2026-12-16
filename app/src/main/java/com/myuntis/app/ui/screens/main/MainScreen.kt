@@ -156,8 +156,13 @@ fun MainScreen(
         // A tapped notification asks to open a screen
         val requestedRoute by NavRequests.route.collectAsState()
         LaunchedEffect(requestedRoute, useNavigationRail) {
-            requestedRoute?.let {
-                smartNavigate(it)
+            requestedRoute?.let { rawRoute ->
+                if (rawRoute == "homework_notes") {
+                    NavRequests.requestNotesTab()
+                    smartNavigate(Screen.Homework.route)
+                } else {
+                    smartNavigate(rawRoute)
+                }
                 NavRequests.consume()
             }
         }

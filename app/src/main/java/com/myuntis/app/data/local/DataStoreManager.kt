@@ -10,6 +10,8 @@ import com.myuntis.app.data.network.model.BoardCache
 import com.myuntis.app.data.network.model.BoardSession
 import com.myuntis.app.data.notifications.NotifType
 import com.myuntis.app.data.notifications.NotificationSettings
+import com.myuntis.app.domain.model.CustomNote
+import com.myuntis.app.domain.model.GradeSubjectSort
 import com.myuntis.app.domain.model.SavedAccount
 import com.myuntis.app.domain.model.TimegridHourCalculator
 import com.myuntis.app.domain.model.TimegridSlot
@@ -77,6 +79,7 @@ class DataStoreManager @Inject constructor(
         private val KEY_NOTIF_REMIND = intPreferencesKey("notif_remind_minutes")
         private val KEY_NOTIF_INTERVAL_MINUTES = intPreferencesKey("notif_check_interval_minutes")
         private val KEY_NOTIF_STATUS = stringPreferencesKey("notif_status")
+        private val KEY_GRADE_SUBJECT_SORT = stringPreferencesKey("grade_subject_sort")
     }
 
     private fun notifKey(type: NotifType) = booleanPreferencesKey("notif_${type.key}")
@@ -109,6 +112,9 @@ class DataStoreManager @Inject constructor(
 
     private fun completedHomeworkKey(accId: String) =
         stringPreferencesKey("completed_homework_$accId")
+
+    private fun customNotesKey(accId: String) =
+        stringPreferencesKey("custom_notes_$accId")
 
     // ----- READ OPERATIONS (Flow) -----
 
@@ -230,7 +236,9 @@ class DataStoreManager @Inject constructor(
         .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
         .map { p ->
             NotificationSettings(
-                enabled = NotifType.entries.filter { p[notifKey(it)] == true }.toSet(),
+                enabled = NotifType.entries.filter { type ->
+                    p[notifKey(type)] ?: (type == NotifType.CUSTOM_NOTES)
+                }.toSet(),
                 reminderMinutes = p[KEY_NOTIF_REMIND] ?: (17 * 60),
                 checkIntervalMinutes = (p[KEY_NOTIF_INTERVAL_MINUTES]
                     ?: NotificationSettings.DEFAULT_CHECK_INTERVAL_MINUTES)
@@ -516,6 +524,7 @@ class DataStoreManager @Inject constructor(
             prefs.remove(stringPreferencesKey("board_cache_$accountId"))
             prefs.remove(stringSetPreferencesKey("board_done_$accountId"))
             prefs.remove(stringSetPreferencesKey("notif_reminded_$accountId"))
+            prefs.remove(customNotesKey(accountId))
 
             val subjPrefix = "known_subjects_${accountId}_"
             val notifPrefix = "notif_seen_"
@@ -619,6 +628,60 @@ class DataStoreManager @Inject constructor(
 
     suspend fun saveReminded(accountId: String, ids: Set<String>) {
         dataStore.edit { it[stringSetPreferencesKey("notif_reminded_$accountId")] = ids }
+    }
+
+    // ── Custom Notes (local, per account) ────────────────────────
+    private fun parseCustomNotes(raw: String?): List<CustomNote> = try {
+        if (raw.isNullOrBlank()) emptyList()
+        else Gson().fromJson<List<CustomNote>>(
+            raw, object : TypeToken<List<CustomNote>>() {}.type
+        ) ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    val customNotes: Flow<List<CustomNote>> = dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { prefs ->
+            val accId = resolveAccountId(prefs) ?: return@map emptyList()
+            parseCustomNotes(prefs[customNotesKey(accId)])
+        }
+
+    suspend fun currentAccountId(): String? = try {
+        resolveAccountId(dataStore.data.first())
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun getCustomNotesForAccount(accountId: String): List<CustomNote> = try {
+        parseCustomNotes(dataStore.data.first()[customNotesKey(accountId)])
+    } catch (_: Exception) {
+        emptyList()
+    }
+
+    suspend fun saveCustomNotesForAccount(accountId: String, notes: List<CustomNote>) {
+        dataStore.edit { prefs ->
+            prefs[customNotesKey(accountId)] = Gson().toJson(notes)
+        }
+    }
+
+    suspend fun saveCustomNotes(notes: List<CustomNote>): String? {
+        var resolvedId: String? = null
+        dataStore.edit { prefs ->
+            val accId = resolveAccountId(prefs) ?: return@edit
+            resolvedId = accId
+            prefs[customNotesKey(accId)] = Gson().toJson(notes)
+        }
+        return resolvedId
+    }
+
+    // ── Grade subject sort preference ────────────────────────────
+    val gradeSubjectSort: Flow<GradeSubjectSort> = dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { prefs -> GradeSubjectSort.fromKey(prefs[KEY_GRADE_SUBJECT_SORT]) }
+
+    suspend fun setGradeSubjectSort(sort: GradeSubjectSort) {
+        dataStore.edit { it[KEY_GRADE_SUBJECT_SORT] = sort.key }
     }
 }
 
