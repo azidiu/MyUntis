@@ -1,7 +1,9 @@
 package com.myuntis.app.data.repository
 
 import android.content.Context
+import com.google.gson.Gson
 import com.myuntis.app.data.local.DataStoreManager
+import com.myuntis.app.data.network.ClassicWriteClient
 import com.myuntis.app.data.network.NetworkResult
 import com.myuntis.app.data.network.UntisApiHelper
 import com.myuntis.app.data.network.UntisApiService
@@ -11,6 +13,11 @@ import com.myuntis.app.data.network.toSessionCookie
 import com.myuntis.app.domain.model.Message
 import com.myuntis.app.domain.model.MessageAttachment
 import com.myuntis.app.domain.model.MessageAttachmentKind
+import com.myuntis.app.domain.model.MessageFolder
+import com.myuntis.app.domain.model.MessagePermissions
+import com.myuntis.app.domain.model.MessageRecipientPerson
+import com.myuntis.app.domain.model.MessageRecipientSection
+import com.myuntis.app.domain.model.MessageReplyForm
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -39,14 +46,22 @@ class MessagesRepository @Inject constructor(
     private val dataStore: DataStoreManager,
     private val sessionManager: SessionManager,
     private val fileHelper: BoardFileHelper,
+    private val classicWriteClient: ClassicWriteClient,
     @ApplicationContext private val context: Context
 ) {
     private val downloadLocks = ConcurrentHashMap<String, Mutex>()
+    private val gson = Gson()
 
-    suspend fun getMessages(): NetworkResult<List<Message>> {
+    suspend fun getMessages(): NetworkResult<List<Message>> =
+        getMessages(MessageFolder.INBOX)
+
+    suspend fun getMessages(
+        folder: MessageFolder,
+        searchText: String? = null
+    ): NetworkResult<List<Message>> {
         return try {
             sessionManager.withRetry {
-                fetchMessagesOnce()
+                fetchMessagesOnce(folder, searchText)
             }
         } catch (e: CancellationException) {
             throw e
@@ -57,10 +72,13 @@ class MessagesRepository @Inject constructor(
         }
     }
 
-    suspend fun getMessageDetail(messageId: Int): NetworkResult<Message> {
+    suspend fun getMessageDetail(
+        messageId: Int,
+        folder: MessageFolder = MessageFolder.INBOX
+    ): NetworkResult<Message> {
         return try {
             sessionManager.withRetry {
-                fetchMessageDetailOnce(messageId)
+                fetchMessageDetailOnce(messageId, folder)
             }
         } catch (e: CancellationException) {
             throw e
@@ -68,6 +86,384 @@ class MessagesRepository @Inject constructor(
             NetworkResult.Error("Server nicht erreichbar.")
         } catch (e: Exception) {
             NetworkResult.Error(e.localizedMessage ?: "Nachricht konnte nicht geladen werden")
+        }
+    }
+
+    suspend fun markAsRead(messageId: Int): NetworkResult<Unit> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val bearer = fetchFreshBearer(credentials.server, cookie)
+                val url = UntisApiHelper.buildMarkAsReadUrl(credentials.server, messageId)
+
+                val resp = executeWithAuthFallback(
+                    bearerCall = { b -> apiService.postMessageEmptyActionBearer(url, "Bearer $b") },
+                    cookieCall = { apiService.postMessageEmptyActionCookie(url, cookie) },
+                    bearer = bearer
+                )
+                if (resp.isSuccessful) NetworkResult.Success(Unit)
+                else NetworkResult.Error("Als gelesen markieren fehlgeschlagen (HTTP ${resp.code()})")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: Exception) {
+            NetworkResult.Error("Als gelesen markieren fehlgeschlagen")
+        }
+    }
+
+    suspend fun sendReadConfirmation(messageId: Int): NetworkResult<Unit> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val bearer = fetchFreshBearer(credentials.server, cookie)
+                val url = UntisApiHelper.buildReadConfirmationUrl(credentials.server, messageId)
+
+                val resp = executeWithAuthFallback(
+                    bearerCall = { b -> apiService.postMessageEmptyActionBearer(url, "Bearer $b") },
+                    cookieCall = { apiService.postMessageEmptyActionCookie(url, cookie) },
+                    bearer = bearer
+                )
+                if (resp.isSuccessful) NetworkResult.Success(Unit)
+                else NetworkResult.Error("Lesebestätigung fehlgeschlagen (HTTP ${resp.code()})")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Lesebestätigung fehlgeschlagen")
+        }
+    }
+
+    suspend fun revokeSentMessage(messageId: Int): NetworkResult<Unit> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val bearer = fetchFreshBearer(credentials.server, cookie)
+                val url = UntisApiHelper.buildRevokeMessageUrl(credentials.server, messageId)
+
+                val resp = executeWithAuthFallback(
+                    bearerCall = { b -> apiService.postMessageEmptyActionBearer(url, "Bearer $b") },
+                    cookieCall = { apiService.postMessageEmptyActionCookie(url, cookie) },
+                    bearer = bearer
+                )
+                if (resp.isSuccessful) NetworkResult.Success(Unit)
+                else NetworkResult.Error("Nachricht konnte nicht zurückgezogen werden (HTTP ${resp.code()})")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Zurückziehen fehlgeschlagen")
+        }
+    }
+
+    suspend fun deleteMessages(ids: List<Int>): NetworkResult<Unit> {
+        val unique = ids.distinct()
+        if (unique.isEmpty()) return NetworkResult.Success(Unit)
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val bearer = fetchFreshBearer(credentials.server, cookie)
+                val url = UntisApiHelper.buildDeleteMessagesUrl(credentials.server, unique)
+
+                var resp = executeWithAuthFallback(
+                    bearerCall = { b -> apiService.deleteMessagesBearer(url, "Bearer $b") },
+                    cookieCall = { apiService.deleteMessagesCookie(url, cookie) },
+                    bearer = bearer
+                )
+                if (!resp.isSuccessful && unique.size == 1 && (resp.code() == 400 || resp.code() == 404)) {
+                    val singleUrl = UntisApiHelper.buildDeleteSingleMessageUrl(credentials.server, unique.first())
+                    resp = executeWithAuthFallback(
+                        bearerCall = { b -> apiService.deleteMessagesBearer(singleUrl, "Bearer $b") },
+                        cookieCall = { apiService.deleteMessagesCookie(singleUrl, cookie) },
+                        bearer = bearer
+                    )
+                }
+                if (resp.isSuccessful) NetworkResult.Success(Unit)
+                else NetworkResult.Error("Löschen fehlgeschlagen (HTTP ${resp.code()})")
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Löschen fehlgeschlagen")
+        }
+    }
+
+    suspend fun getMessageRecipients(): NetworkResult<List<MessageRecipientSection>> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val bearer = fetchFreshBearer(credentials.server, cookie)
+                val url = UntisApiHelper.buildMessageRecipientsUrl(credentials.server)
+
+                val bearerResp = bearer?.let { b ->
+                    runCatching { apiService.getMessageRecipientsBearer(url, "Bearer $b") }.getOrNull()
+                }
+                val finalResp = bearerResp?.takeIf { it.isSuccessful && it.body() != null }
+                    ?: runCatching { apiService.getMessageRecipients(url, cookie) }.getOrNull()
+
+                if (finalResp?.code() == 401) throw SessionExpiredException("HTTP 401")
+                if (finalResp?.code() == 403) {
+                    return@withRetry NetworkResult.Error(
+                        "Nachrichtenversand ist für dieses Konto nicht freigegeben.",
+                        code = 403
+                    )
+                }
+                if (finalResp?.isSuccessful != true) {
+                    return@withRetry NetworkResult.Error(
+                        "Empfänger konnten nicht geladen werden (HTTP ${finalResp?.code() ?: 0})"
+                    )
+                }
+                val sections = finalResp.body().orEmpty().mapNotNull { sec ->
+                    val rawType = sec.type?.trim().orEmpty()
+                    val mappedPersons = sec.persons.orEmpty().mapNotNull { p ->
+                        val id = p.userId ?: p.id ?: return@mapNotNull null
+                        val name = p.displayName?.trim()?.takeIf { it.isNotBlank() } ?: return@mapNotNull null
+                        MessageRecipientPerson(
+                            userId = id,
+                            displayName = name,
+                            tags = p.tags.orEmpty(),
+                            sectionType = rawType
+                        )
+                    }.sortedBy { it.displayName.lowercase() }
+                    if (mappedPersons.isEmpty()) null
+                    else MessageRecipientSection(
+                        type = rawType,
+                        label = recipientSectionLabel(rawType),
+                        persons = mappedPersons
+                    )
+                }
+                NetworkResult.Success(sections)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Empfänger konnten nicht geladen werden")
+        }
+    }
+
+    suspend fun getMessagePermissions(): NetworkResult<MessagePermissions> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val bearer = fetchFreshBearer(credentials.server, cookie)
+                val url = UntisApiHelper.buildMessagePermissionsUrl(credentials.server)
+
+                val bearerResp = bearer?.let { b ->
+                    runCatching { apiService.getMessagePermissionsBearer(url, "Bearer $b") }.getOrNull()
+                }
+                val finalResp = bearerResp?.takeIf { it.isSuccessful && it.body() != null }
+                    ?: runCatching { apiService.getMessagePermissions(url, cookie) }.getOrNull()
+
+                if (finalResp?.code() == 401) throw SessionExpiredException("HTTP 401")
+                if (finalResp?.code() == 403 || finalResp?.isSuccessful != true) {
+                    return@withRetry NetworkResult.Success(MessagePermissions())
+                }
+                val body = finalResp.body() ?: return@withRetry NetworkResult.Success(MessagePermissions())
+                NetworkResult.Success(
+                    MessagePermissions(
+                        recipientOptions = body.recipientOptions?.filter { it.isNotBlank() }
+                            ?.ifEmpty { listOf("PERSON_INDIVIDUAL") }
+                            ?: listOf("PERSON_INDIVIDUAL"),
+                        maxFileSize = body.maxFileSize ?: 7_000_000L,
+                        maxFileCount = body.maxFileCount ?: 5
+                    )
+                )
+            }
+        } catch (_: Exception) {
+            NetworkResult.Success(MessagePermissions())
+        }
+    }
+
+    suspend fun getReplyForm(messageId: Int): NetworkResult<MessageReplyForm> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                when (val res = classicWriteClient.fetchReplyForm(credentials.server, messageId)) {
+                    is NetworkResult.Success -> {
+                        val obj = res.data
+                        val subject = obj.get("subject")?.takeIf { it.isJsonPrimitive }
+                            ?.asString?.trim().orEmpty()
+                        val recipient = obj.getAsJsonObject("recipient")
+                            ?.get("displayName")?.takeIf { it.isJsonPrimitive }
+                            ?.asString?.trim().orEmpty()
+                        NetworkResult.Success(MessageReplyForm(subject, recipient))
+                    }
+                    is NetworkResult.Error -> {
+                        if (res.isSessionExpired) throw SessionExpiredException(res.message)
+                        res
+                    }
+                    is NetworkResult.Loading -> NetworkResult.Loading
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Antwortformular konnte nicht geladen werden")
+        }
+    }
+
+    suspend fun sendMessage(
+        subject: String,
+        plainText: String,
+        recipientOption: String,
+        recipientPersonIds: List<Int>,
+        draftMessageId: Int?,
+        attachments: List<BoardFileHelper.Prepared>
+    ): NetworkResult<Unit> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val payload = linkedMapOf<String, Any?>(
+                    "subject" to subject.trim(),
+                    "content" to plainTextToHtml(plainText),
+                    "recipientOption" to recipientOption,
+                    "recipientPersonIds" to recipientPersonIds
+                )
+                if (draftMessageId != null && draftMessageId > 0) {
+                    payload["draftMessageId"] = draftMessageId
+                } else {
+                    payload["draftMessageId"] = null
+                }
+                val json = gson.toJson(payload)
+                val urlV2 = UntisApiHelper.buildSendMessageUrl(credentials.server, useV2 = true)
+                var res = classicWriteClient.executeMultipartMessageWrite("POST", urlV2, json, attachments)
+                if (res is NetworkResult.Error && res.code == 404) {
+                    val urlV1 = UntisApiHelper.buildSendMessageUrl(credentials.server, useV2 = false)
+                    res = classicWriteClient.executeMultipartMessageWrite("POST", urlV1, json, attachments)
+                }
+                when (res) {
+                    is NetworkResult.Success -> NetworkResult.Success(Unit)
+                    is NetworkResult.Error -> {
+                        if (res.isSessionExpired) throw SessionExpiredException(res.message)
+                        res
+                    }
+                    is NetworkResult.Loading -> NetworkResult.Loading
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Nachricht konnte nicht gesendet werden")
+        }
+    }
+
+    suspend fun saveDraft(
+        draftId: Int?,
+        subject: String,
+        plainText: String,
+        recipientOption: String,
+        recipientPersonIds: List<Int>,
+        attachments: List<BoardFileHelper.Prepared>
+    ): NetworkResult<Unit> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val isUpdate = draftId != null && draftId > 0
+                val method = if (isUpdate) "PUT" else "POST"
+                val payload = linkedMapOf<String, Any?>(
+                    "subject" to subject.trim(),
+                    "content" to plainTextToHtml(plainText),
+                    "recipientOption" to recipientOption,
+                    "recipientPersonIds" to recipientPersonIds
+                )
+                if (isUpdate) {
+                    payload["attachmentIdsToDelete"] = emptyList<String>()
+                }
+                val json = gson.toJson(payload)
+                val urlV2 = UntisApiHelper.buildSaveDraftUrl(credentials.server, draftId, useV2 = true)
+                var res = classicWriteClient.executeMultipartMessageWrite(method, urlV2, json, attachments)
+                if (res is NetworkResult.Error && res.code == 404) {
+                    val urlV1 = UntisApiHelper.buildSaveDraftUrl(credentials.server, draftId, useV2 = false)
+                    res = classicWriteClient.executeMultipartMessageWrite(method, urlV1, json, attachments)
+                }
+                when (res) {
+                    is NetworkResult.Success -> NetworkResult.Success(Unit)
+                    is NetworkResult.Error -> {
+                        if (res.isSessionExpired) throw SessionExpiredException(res.message)
+                        res
+                    }
+                    is NetworkResult.Loading -> NetworkResult.Loading
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Entwurf konnte nicht gespeichert werden")
+        }
+    }
+
+    suspend fun sendReply(
+        messageId: Int,
+        subject: String,
+        plainText: String,
+        attachments: List<BoardFileHelper.Prepared>
+    ): NetworkResult<Unit> {
+        return try {
+            sessionManager.withRetry {
+                val credentials = dataStore.loginCredentials.first()
+                val payload = mapOf(
+                    "subject" to subject.trim(),
+                    "content" to plainTextToHtml(plainText)
+                )
+                val json = gson.toJson(payload)
+                val urlV2 = UntisApiHelper.buildSendReplyUrl(credentials.server, messageId, useV2 = true)
+                var res = classicWriteClient.executeMultipartMessageWrite("POST", urlV2, json, attachments)
+                if (res is NetworkResult.Error && res.code == 404) {
+                    val urlV1 = UntisApiHelper.buildSendReplyUrl(credentials.server, messageId, useV2 = false)
+                    res = classicWriteClient.executeMultipartMessageWrite("POST", urlV1, json, attachments)
+                }
+                when (res) {
+                    is NetworkResult.Success -> NetworkResult.Success(Unit)
+                    is NetworkResult.Error -> {
+                        if (res.isSessionExpired) throw SessionExpiredException(res.message)
+                        res
+                    }
+                    is NetworkResult.Loading -> NetworkResult.Loading
+                }
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Antwort konnte nicht gesendet werden")
+        }
+    }
+
+    private fun recipientSectionLabel(type: String): String = when {
+        type.contains("CLASS_TEACHER", ignoreCase = true) -> "Klassenlehrkräfte"
+        type.contains("TEACHER", ignoreCase = true) -> "Lehrkräfte"
+        type.contains("PARENT", ignoreCase = true) || type.contains("LEGAL_GUARDIAN", ignoreCase = true) -> "Erziehungsberechtigte"
+        type.contains("STUDENT", ignoreCase = true) -> "Schülerinnen & Schüler"
+        else -> "Personen"
+    }
+
+    private fun plainTextToHtml(text: String): String {
+        val normalized = text.replace("\r\n", "\n").trim()
+        if (normalized.isEmpty()) return "<p></p>"
+        return normalized.split(Regex("\n{2,}")).joinToString("") { para ->
+            val escaped = para
+                .replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+                .replace("\"", "&quot;")
+                .replace("\n", "<br/>")
+            "<p>$escaped</p>"
         }
     }
 
@@ -421,14 +817,17 @@ class MessagesRepository @Inject constructor(
         return if (ext.isNotEmpty()) "$name.$ext" else name
     }
 
-    private suspend fun fetchMessagesOnce(): NetworkResult<List<Message>> {
+    private suspend fun fetchMessagesOnce(
+        folder: MessageFolder,
+        searchText: String?
+    ): NetworkResult<List<Message>> {
         val credentials = dataStore.loginCredentials.first()
         val sessionId = dataStore.sessionId.first()
             ?: throw SessionExpiredException("Keine aktive Session.")
 
         val server = credentials.server
         val cookie = sessionId.toSessionCookie()
-        val url = UntisApiHelper.buildMessagesUrl(server)
+        val url = UntisApiHelper.buildMessagesFolderUrl(server, folder, searchText = searchText)
 
         val bearer = fetchFreshBearer(server, cookie)
         val resp = executeWithAuthFallback(
@@ -444,18 +843,21 @@ class MessagesRepository @Inject constructor(
             return NetworkResult.Error("HTTP ${resp.code()}: ${resp.message()}")
         }
 
-        val messages = resp.body()?.toMessages() ?: emptyList()
+        val messages = resp.body()?.toMessages(folder) ?: emptyList()
         return NetworkResult.Success(messages)
     }
 
-    private suspend fun fetchMessageDetailOnce(messageId: Int): NetworkResult<Message> {
+    private suspend fun fetchMessageDetailOnce(
+        messageId: Int,
+        folder: MessageFolder
+    ): NetworkResult<Message> {
         val credentials = dataStore.loginCredentials.first()
         val sessionId = dataStore.sessionId.first()
             ?: throw SessionExpiredException("Keine aktive Session.")
 
         val server = credentials.server
         val cookie = sessionId.toSessionCookie()
-        val url = UntisApiHelper.buildMessageDetailUrl(server, messageId)
+        val url = UntisApiHelper.buildMessageDetailForFolderUrl(server, folder, messageId)
 
         val bearer = fetchFreshBearer(server, cookie)
         val resp = executeWithAuthFallback(
@@ -471,8 +873,26 @@ class MessagesRepository @Inject constructor(
             return NetworkResult.Error("HTTP ${resp.code()}: ${resp.message()}")
         }
 
-        val detail = resp.body()?.toMessage(isDetailLoaded = true)
+        var detail = resp.body()?.toMessage(isDetailLoaded = true, folder = folder)
             ?: return NetworkResult.Error("Leere Antwort vom Server.")
+
+        if (folder == MessageFolder.SENT && detail.confirmationTotalCount == null) {
+            val statusUrl = UntisApiHelper.buildSentMessageConfirmationStatusUrl(server, messageId)
+            val statusResp = runCatching {
+                executeWithAuthFallback(
+                    bearerCall = { b -> apiService.getSentConfirmationStatusBearer(statusUrl, "Bearer $b") },
+                    cookieCall = { apiService.getSentConfirmationStatus(statusUrl, cookie) },
+                    bearer = bearer
+                )
+            }.getOrNull()
+            val statusBody = statusResp?.takeIf { it.isSuccessful }?.body()
+            if (statusBody != null) {
+                detail = detail.copy(
+                    confirmationConfirmedCount = statusBody.confirmedRequestCount,
+                    confirmationTotalCount = statusBody.totalRequestCount
+                )
+            }
+        }
         return NetworkResult.Success(detail)
     }
 

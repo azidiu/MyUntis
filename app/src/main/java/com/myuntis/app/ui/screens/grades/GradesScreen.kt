@@ -1,5 +1,7 @@
 package com.myuntis.app.ui.screens.grades
 
+import android.content.ActivityNotFoundException
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.annotation.DrawableRes
 import androidx.compose.animation.animateContentSize
@@ -38,6 +40,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontStyle
@@ -45,12 +48,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.content.FileProvider
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myuntis.app.R
+import com.myuntis.app.data.notifications.NavRequests
 import com.myuntis.app.domain.model.Absence
 import com.myuntis.app.domain.model.AbsenceBreakdown
 import com.myuntis.app.domain.model.AbsenceDayGroup
@@ -60,7 +66,11 @@ import com.myuntis.app.domain.model.AbsenceSubjectSummary
 import com.myuntis.app.domain.model.GradeEntry
 import com.myuntis.app.domain.model.GradeSubjectSort
 import com.myuntis.app.domain.model.SubjectWithGrades
-import androidx.compose.ui.text.style.TextDecoration
+import com.myuntis.app.ui.components.InAppAttachmentViewer
+import com.myuntis.app.ui.components.LoadedPreviewFile
+import com.myuntis.app.ui.components.PreviewItem
+import java.io.File
+import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -94,6 +104,88 @@ private fun gradeBucketColors(): List<Color> = (4..10).map { gradeColor(it.toFlo
 @Composable
 fun GradesScreen(viewModel: GradesViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val openAbsencesTab by NavRequests.openAbsencesTab.collectAsStateWithLifecycle()
+    val snackbarHostState = remember { SnackbarHostState() }
+    val context = LocalContext.current
+    var previewPdfFile by remember { mutableStateOf<File?>(null) }
+
+    LaunchedEffect(openAbsencesTab) {
+        if (openAbsencesTab) {
+            viewModel.closeDetail()
+            viewModel.setTab(GradesTab.ABSENCES)
+            NavRequests.consumeAbsencesTab()
+        }
+    }
+
+    LaunchedEffect(uiState.absenceActionMessage) {
+        uiState.absenceActionMessage?.let { msg ->
+            snackbarHostState.showSnackbar(msg)
+            viewModel.clearActionMessage()
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.events.collect { event ->
+            when (event) {
+                is GradesScreenEvent.OpenPdfPreview -> previewPdfFile = event.file
+                is GradesScreenEvent.OpenExternalPdf -> {
+                    runCatching {
+                        val uri = FileProvider.getUriForFile(
+                            context,
+                            "${context.packageName}.fileprovider",
+                            event.file
+                        )
+                        val intent = Intent(Intent.ACTION_VIEW).apply {
+                            setDataAndType(uri, "application/pdf")
+                            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                        }
+                        context.startActivity(intent)
+                    }.onFailure { err ->
+                        val msg = if (err is ActivityNotFoundException) {
+                            "Keine PDF-App gefunden."
+                        } else {
+                            "PDF konnte nicht geöffnet werden."
+                        }
+                        snackbarHostState.showSnackbar(msg)
+                    }
+                }
+            }
+        }
+    }
+
+    previewPdfFile?.let { pdf ->
+        InAppAttachmentViewer(
+            items = listOf(PreviewItem("excuse_pdf", pdf.name, "application/pdf")),
+            startIndex = 0,
+            loadFile = { LoadedPreviewFile(pdf, "application/pdf", pdf.name) },
+            onOpenExternal = { _, _ -> viewModel.openPdfExternally(pdf) },
+            onSave = { _, _ -> viewModel.savePdfToDownloads(pdf) },
+            onDismiss = { previewPdfFile = null }
+        )
+    }
+
+    uiState.deleteConfirmTarget?.let { target ->
+        val fmt = remember { DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMAN) }
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDeleteConfirm,
+            title = { Text("Abwesenheit löschen?") },
+            text = {
+                Text(
+                    "Soll die gemeldete Abwesenheit am ${target.date.format(fmt)} (${target.startTime.toString().take(5)}–${target.endTime.toString().take(5)}) wirklich gelöscht werden?"
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmDeleteAbsence) {
+                    Text("Löschen", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissDeleteConfirm) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
 
     // The detail page of one subject replaces the whole screen
     val detail = uiState.detailLessonId?.let { id -> uiState.subjects.firstOrNull { it.lessonId == id } }
@@ -108,56 +200,90 @@ fun GradesScreen(viewModel: GradesViewModel = hiltViewModel()) {
         return
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
 
-        // ── Header ───────────────────────────────────────────
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
-        ) {
-            Text(
-                "Noten & Fehlstunden",
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
+            // ── Header ───────────────────────────────────────────
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Text(
+                    "Noten & Fehlstunden",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (uiState.absenceActionBusy) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(18.dp),
+                        strokeWidth = 2.dp
+                    )
+                }
+            }
+
+            // ── Main tabs: Register / Fehlstunden ─────────────────
+            PrimaryTabRow(selectedTabIndex = uiState.activeTab.ordinal) {
+                GradesTab.entries.forEach { tab ->
+                    Tab(
+                        selected = uiState.activeTab == tab,
+                        onClick  = { viewModel.setTab(tab) },
+                        modifier = Modifier.testTag("grades_tab_${tab.name.lowercase()}"),
+                        text     = { Text(tab.label, fontWeight = if (uiState.activeTab == tab) FontWeight.SemiBold else FontWeight.Normal) }
+                    )
+                }
+            }
+
+            when (uiState.activeTab) {
+                GradesTab.GRADES   -> {
+                    YearSelector(uiState, viewModel::selectYear)
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshingGrades,
+                        onRefresh = viewModel::loadGrades,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        GradesContent(uiState, viewModel)
+                    }
+                }
+                GradesTab.ABSENCES -> {
+                    PullToRefreshBox(
+                        isRefreshing = uiState.isRefreshingAbsences,
+                        onRefresh = viewModel::loadAbsences,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        AbsencesContent(uiState, viewModel)
+                    }
+                }
+            }
+        }
+
+        uiState.editorState?.let { editor ->
+            AbsenceEditorOverlay(
+                state = editor,
+                reasons = uiState.absenceReasons,
+                onUpdate = viewModel::updateEditor,
+                onSave = viewModel::saveEditor,
+                onDismiss = viewModel::dismissEditor
             )
         }
 
-        // ── Main tabs: Register / Fehlstunden ─────────────────
-        PrimaryTabRow(selectedTabIndex = uiState.activeTab.ordinal) {
-            GradesTab.entries.forEach { tab ->
-                Tab(
-                    selected = uiState.activeTab == tab,
-                    onClick  = { viewModel.setTab(tab) },
-                    modifier = Modifier.testTag("grades_tab_${tab.name.lowercase()}"),
-                    text     = { Text(tab.label, fontWeight = if (uiState.activeTab == tab) FontWeight.SemiBold else FontWeight.Normal) }
-                )
-            }
+        uiState.excuseState?.let { excuse ->
+            ExcuseMessageOverlay(
+                state = excuse,
+                onUpdate = viewModel::updateExcuse,
+                onSend = viewModel::sendExcuseMessage,
+                onDismiss = viewModel::dismissExcuse
+            )
         }
 
-        when (uiState.activeTab) {
-            GradesTab.GRADES   -> {
-                YearSelector(uiState, viewModel::selectYear)
-                PullToRefreshBox(
-                    isRefreshing = uiState.isRefreshingGrades,
-                    onRefresh = viewModel::loadGrades,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    GradesContent(uiState, viewModel)
-                }
-            }
-            GradesTab.ABSENCES -> {
-                PullToRefreshBox(
-                    isRefreshing = uiState.isRefreshingAbsences,
-                    onRefresh = viewModel::loadAbsences,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    AbsencesContent(uiState, viewModel)
-                }
-            }
-        }
+        SnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(12.dp)
+        )
     }
 }
 
@@ -1150,16 +1276,41 @@ private fun DonutChart(counts: List<Pair<String, Int>>, total: Int) {
 // =============================================================
 // ABSENCES CONTENT (Exact Timetable Evaluation + Tablet 2-col)
 // =============================================================
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun AbsencesContent(uiState: GradesUiState, viewModel: GradesViewModel) {
     when {
         uiState.isLoadingAbsences -> ShimmerLoading()
         uiState.absencesError != null -> ErrorState(uiState.absencesError, onRetry = viewModel::loadAbsences)
-        uiState.absences.isEmpty() -> EmptyState(
-            imageRes = R.drawable.img_empty_tasks,
-            title = "Keine Fehlstunden",
-            message = "Keine Fehlstunden eingetragen."
-        )
+        uiState.absences.isEmpty() -> {
+            Column(modifier = Modifier.fillMaxSize()) {
+                if (uiState.showCreateAbsence) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        Button(
+                            onClick = viewModel::openCreateAbsence,
+                            enabled = !uiState.absenceActionBusy,
+                            modifier = Modifier.testTag("absence_create_button")
+                        ) {
+                            Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Abwesenheit melden")
+                        }
+                    }
+                }
+                Box(modifier = Modifier.weight(1f)) {
+                    EmptyState(
+                        imageRes = R.drawable.img_empty_tasks,
+                        title = "Keine Fehlstunden",
+                        message = "Keine Fehlstunden eingetragen."
+                    )
+                }
+            }
+        }
         else -> {
             val dayGroups = uiState.filteredDayGroups
             val subjectSummaries = uiState.filteredSubjectSummaries
@@ -1173,6 +1324,36 @@ private fun AbsencesContent(uiState: GradesUiState, viewModel: GradesViewModel) 
                     contentPadding = PaddingValues(16.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
+                    // ── 0) Absence Actions Row (Report / Excuse PDF) ──
+                    item {
+                        FlowRow(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (uiState.showCreateAbsence) {
+                                Button(
+                                    onClick = viewModel::openCreateAbsence,
+                                    enabled = !uiState.absenceActionBusy,
+                                    modifier = Modifier.testTag("absence_create_button")
+                                ) {
+                                    Icon(Icons.Outlined.Add, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Abwesenheit melden")
+                                }
+                            }
+                            FilledTonalButton(
+                                onClick = viewModel::downloadExcusePdf,
+                                enabled = !uiState.absenceActionBusy && uiState.absences.isNotEmpty(),
+                                modifier = Modifier.testTag("absence_pdf_button")
+                            ) {
+                                Icon(Icons.Outlined.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text("Entschuldigungs-PDF")
+                            }
+                        }
+                    }
+
                     // ── 1) KPI Summary Cards (Gesamt / Entschuldigt / Offen) ──
                     item {
                         AbsenceKpiSection(
@@ -1254,6 +1435,10 @@ private fun AbsencesContent(uiState: GradesUiState, viewModel: GradesViewModel) 
                                         pair.forEach { group ->
                                             AbsenceDayCard(
                                                 group = group,
+                                                isExcuseSent = uiState::isExcuseSentFor,
+                                                onEdit = viewModel::openEditAbsence,
+                                                onDelete = viewModel::requestDeleteAbsence,
+                                                onExcuse = viewModel::openExcuseDialog,
                                                 modifier = Modifier.weight(1f)
                                             )
                                         }
@@ -1264,6 +1449,10 @@ private fun AbsencesContent(uiState: GradesUiState, viewModel: GradesViewModel) 
                                 items(dayGroups, key = { it.date.toString() }) { group ->
                                     AbsenceDayCard(
                                         group = group,
+                                        isExcuseSent = uiState::isExcuseSentFor,
+                                        onEdit = viewModel::openEditAbsence,
+                                        onDelete = viewModel::requestDeleteAbsence,
+                                        onExcuse = viewModel::openExcuseDialog,
                                         modifier = Modifier.fillMaxWidth()
                                     )
                                 }
@@ -1688,7 +1877,14 @@ private fun EmptyFilterCard(message: String) {
 }
 
 @Composable
-private fun AbsenceDayCard(group: AbsenceDayGroup, modifier: Modifier = Modifier) {
+private fun AbsenceDayCard(
+    group: AbsenceDayGroup,
+    isExcuseSent: (Absence) -> Boolean,
+    onEdit: (Absence) -> Unit,
+    onDelete: (Absence) -> Unit,
+    onExcuse: (Absence) -> Unit,
+    modifier: Modifier = Modifier
+) {
     val dateFmt = remember { DateTimeFormatter.ofPattern("EEEE, dd. MMM yyyy", Locale.GERMAN) }
 
     Card(
@@ -1729,7 +1925,13 @@ private fun AbsenceDayCard(group: AbsenceDayGroup, modifier: Modifier = Modifier
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
 
             group.entries.forEachIndexed { idx, entry ->
-                AbsenceDayEntryBlock(entry)
+                AbsenceDayEntryBlock(
+                    breakdown = entry,
+                    excuseSent = isExcuseSent(entry.absence),
+                    onEdit = { onEdit(entry.absence) },
+                    onDelete = { onDelete(entry.absence) },
+                    onExcuse = { onExcuse(entry.absence) }
+                )
                 if (idx < group.entries.lastIndex) {
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.3f))
                 }
@@ -1738,8 +1940,15 @@ private fun AbsenceDayCard(group: AbsenceDayGroup, modifier: Modifier = Modifier
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun AbsenceDayEntryBlock(breakdown: AbsenceBreakdown) {
+private fun AbsenceDayEntryBlock(
+    breakdown: AbsenceBreakdown,
+    excuseSent: Boolean,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit,
+    onExcuse: () -> Unit
+) {
     val absence = breakdown.absence
     val dark = isDarkTheme()
     val isZero = breakdown.countedHours == 0
@@ -1748,13 +1957,16 @@ private fun AbsenceDayEntryBlock(breakdown: AbsenceBreakdown) {
     val statusColor = when {
         isZero -> MaterialTheme.colorScheme.onSurfaceVariant
         absence.isExcused -> greenColor
+        excuseSent -> MaterialTheme.colorScheme.primary
         else -> redColor
     }
     val statusLabel = when {
         isZero -> "Entfallen"
         absence.isExcused -> "Entschuldigt"
+        excuseSent -> "Entschuldigung gesendet"
         else -> "Offen"
     }
+    val isFutureAbsence = absence.future || !absence.date.isBefore(LocalDate.now())
 
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         // Time range + total hours | Status label
@@ -1822,6 +2034,47 @@ private fun AbsenceDayEntryBlock(breakdown: AbsenceBreakdown) {
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.85f)
             )
+        }
+
+        // Actions for unexcused entries
+        if (!absence.isExcused) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                if (isFutureAbsence) {
+                    OutlinedButton(
+                        onClick = onEdit,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Bearbeiten", style = MaterialTheme.typography.labelMedium)
+                    }
+                    OutlinedButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Löschen", style = MaterialTheme.typography.labelMedium)
+                    }
+                } else {
+                    FilledTonalButton(
+                        onClick = onExcuse,
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
+                    ) {
+                        Icon(Icons.Outlined.MailOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            if (excuseSent) "Erneut entschuldigen" else "Entschuldigen",
+                            style = MaterialTheme.typography.labelMedium
+                        )
+                    }
+                }
+            }
         }
     }
 }

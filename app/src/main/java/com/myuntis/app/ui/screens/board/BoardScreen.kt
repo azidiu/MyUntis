@@ -57,6 +57,7 @@ import com.myuntis.app.data.network.model.BoardPost
 import com.myuntis.app.data.network.model.BoardStats
 import com.myuntis.app.data.network.model.StorageItem
 import com.myuntis.app.data.network.model.StorageResponse
+import com.myuntis.app.data.repository.BoardReplyHelper
 import com.myuntis.app.data.repository.BoardRepository
 import com.myuntis.app.data.repository.BoardSnapshot
 import com.myuntis.app.data.repository.PostDraft
@@ -209,6 +210,34 @@ class BoardViewModel @Inject constructor(
                 refresh()
             } else {
                 _ui.update { it.copy(busy = false, message = err) }
+            }
+        }
+    }
+
+    fun saveReply(
+        parent: BoardPost,
+        text: String,
+        attachmentIds: List<String>,
+        onSuccess: () -> Unit
+    ) {
+        viewModelScope.launch {
+            _ui.update { it.copy(busy = true) }
+            when (val res = repository.createReply(parent, text, attachmentIds)) {
+                is NetworkResult.Success -> {
+                    _ui.update {
+                        it.copy(
+                            busy = false,
+                            pending = emptyList(),
+                            message = "Antwort gesendet"
+                        )
+                    }
+                    onSuccess()
+                    refresh()
+                }
+                is NetworkResult.Error -> {
+                    _ui.update { it.copy(busy = false, message = res.message) }
+                }
+                else -> _ui.update { it.copy(busy = false) }
             }
         }
     }
@@ -392,6 +421,7 @@ fun BoardScreen(
 
     var showEditor by remember { mutableStateOf(false) }
     var editing by remember { mutableStateOf<BoardPost?>(null) }
+    var replyingTo by remember { mutableStateOf<BoardPost?>(null) }
     var confirmDelete by remember { mutableStateOf<BoardPost?>(null) }
     var confirmReport by remember { mutableStateOf<BoardPost?>(null) }
 
@@ -416,10 +446,16 @@ fun BoardScreen(
 
 
     confirmDelete?.let { post ->
+        val isReply = BoardReplyHelper.isReply(post)
         AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("Beitrag löschen?") },
-            text = { Text("„${post.title.orEmpty()}“ wird mit allen Anhängen für alle gelöscht.") },
+            title = { Text(if (isReply) "Antwort löschen?" else "Beitrag löschen?") },
+            text = {
+                Text(
+                    if (isReply) "Diese Antwort wird mit allen Anhängen für alle gelöscht."
+                    else "„${post.title.orEmpty()}“ wird mit allen Anhängen für alle gelöscht."
+                )
+            },
             confirmButton = {
                 Button(
                     onClick = { viewModel.deletePost(post.id); confirmDelete = null },
@@ -488,7 +524,7 @@ fun BoardScreen(
                 )
             },
             floatingActionButton = {
-                if (ui.isStudent && ui.className.isNotBlank() && !showEditor) {
+                if (ui.isStudent && ui.className.isNotBlank() && !showEditor && replyingTo == null) {
                     ExtendedFloatingActionButton(
                         onClick = { viewModel.clearPending(); editing = null; showEditor = true },
                         modifier = Modifier.testTag("board_new_fab"),
@@ -551,6 +587,7 @@ fun BoardScreen(
                                     }
                                 },
                                 onEdit = { viewModel.clearPending(); editing = it; showEditor = true },
+                                onReply = { viewModel.clearPending(); replyingTo = it },
                                 onDelete = { confirmDelete = it },
                                 onReport = { confirmReport = it },
                                 onVote = viewModel::vote,
@@ -581,6 +618,21 @@ fun BoardScreen(
                 }
             )
         }
+
+        replyingTo?.let { parentPost ->
+            ReplyComposerOverlay(
+                parent = parentPost,
+                busy = ui.busy,
+                pending = ui.pending,
+                embedded = onBack == null,
+                onPick = { uris -> viewModel.addFiles(uris, 0) },
+                onRemovePending = viewModel::removePending,
+                onDismiss = { replyingTo = null; viewModel.clearPending() },
+                onSend = { text, attachmentIds ->
+                    viewModel.saveReply(parentPost, text, attachmentIds) { replyingTo = null }
+                }
+            )
+        }
     }
 }
 
@@ -592,6 +644,7 @@ private fun BoardContent(
     onFilter: (String?) -> Unit,
     onToggleDone: (String, Boolean) -> Unit,
     onEdit: (BoardPost) -> Unit,
+    onReply: (BoardPost) -> Unit,
     onDelete: (BoardPost) -> Unit,
     onReport: (BoardPost) -> Unit,
     onVote: (String, Boolean) -> Unit,
@@ -602,14 +655,17 @@ private fun BoardContent(
     onPreview: (List<BoardAttachment>, Int) -> Unit
 ) {
     val today = LocalDate.now()
+    val repliesByParent = remember(ui.posts) {
+        BoardReplyHelper.groupRepliesByParent(ui.posts)
+    }
     val shown = remember(ui.posts, ui.selectedTab, ui.filter, ui.doneIds, today) {
         visiblePosts(ui.posts, ui.selectedTab, ui.filter, ui.doneIds, today)
     }
     val openCount = remember(ui.posts, ui.doneIds, today) {
-        ui.posts.count { !it.deleted && !isDone(it, ui.doneIds, today) }
+        ui.posts.count { !it.deleted && !BoardReplyHelper.isReply(it) && !isDone(it, ui.doneIds, today) }
     }
     val doneCount = remember(ui.posts, ui.doneIds, today) {
-        ui.posts.count { !it.deleted && isDone(it, ui.doneIds, today) }
+        ui.posts.count { !it.deleted && !BoardReplyHelper.isReply(it) && isDone(it, ui.doneIds, today) }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -707,15 +763,17 @@ private fun BoardContent(
                             pair.forEach { post ->
                                 PostCard(
                                     post = post,
+                                    replies = repliesByParent[post.id].orEmpty(),
                                     done = post.id in ui.doneIds,
                                     today = today,
                                     busyAttachmentId = ui.busyAttachmentId,
                                     modifier = Modifier.weight(1f),
                                     onToggleDone = { onToggleDone(post.id, it) },
                                     onEdit = { onEdit(post) },
-                                    onDelete = { onDelete(post) },
-                                    onReport = { onReport(post) },
-                                    onVote = { onVote(post.id, it) },
+                                    onReply = { onReply(post) },
+                                    onDelete = onDelete,
+                                    onReport = onReport,
+                                    onVote = onVote,
                                     onOpenAttachment = onOpenAttachment,
                                     onSaveAttachment = onSaveAttachment,
                                     loadFile = loadFile,
@@ -729,15 +787,17 @@ private fun BoardContent(
                     items(shown, key = { it.id }) { post ->
                         PostCard(
                             post = post,
+                            replies = repliesByParent[post.id].orEmpty(),
                             done = post.id in ui.doneIds,
                             today = today,
                             busyAttachmentId = ui.busyAttachmentId,
                             modifier = Modifier.fillMaxWidth(),
                             onToggleDone = { onToggleDone(post.id, it) },
                             onEdit = { onEdit(post) },
-                            onDelete = { onDelete(post) },
-                            onReport = { onReport(post) },
-                            onVote = { onVote(post.id, it) },
+                            onReply = { onReply(post) },
+                            onDelete = onDelete,
+                            onReport = onReport,
+                            onVote = onVote,
                             onOpenAttachment = onOpenAttachment,
                             onSaveAttachment = onSaveAttachment,
                             loadFile = loadFile,
@@ -774,7 +834,7 @@ private fun visiblePosts(
     doneIds: Set<String>,
     today: LocalDate
 ): List<BoardPost> {
-    val base = posts.filter { !it.deleted }
+    val base = posts.filter { !it.deleted && !BoardReplyHelper.isReply(it) }
 
     if (tab == BoardTab.DONE) {
         return base.filter { isDone(it, doneIds, today) }
@@ -805,15 +865,17 @@ private fun typeStyle(type: String): Pair<String, Color> = when (type) {
 @Composable
 private fun PostCard(
     post: BoardPost,
+    replies: List<BoardPost>,
     done: Boolean,
     today: LocalDate,
     busyAttachmentId: String?,
     modifier: Modifier = Modifier,
     onToggleDone: (Boolean) -> Unit,
     onEdit: () -> Unit,
-    onDelete: () -> Unit,
-    onReport: () -> Unit,
-    onVote: (Boolean) -> Unit,
+    onReply: () -> Unit,
+    onDelete: (BoardPost) -> Unit,
+    onReport: (BoardPost) -> Unit,
+    onVote: (String, Boolean) -> Unit,
     onOpenAttachment: (BoardAttachment) -> Unit,
     onSaveAttachment: (BoardAttachment) -> Unit,
     loadFile: suspend (BoardAttachment) -> File?,
@@ -894,18 +956,18 @@ private fun PostCard(
                             DropdownMenuItem(
                                 text = { Text("Löschen") },
                                 leadingIcon = { Icon(Icons.Outlined.Delete, null) },
-                                onClick = { menu = false; onDelete() }
+                                onClick = { menu = false; onDelete(post) }
                             )
                         } else {
                             DropdownMenuItem(
                                 text = { Text(if (votes?.mine == true) "Stimme zurückziehen" else "Für Löschen stimmen") },
                                 leadingIcon = { Icon(Icons.Outlined.HowToVote, null) },
-                                onClick = { menu = false; onVote(votes?.mine != true) }
+                                onClick = { menu = false; onVote(post.id, votes?.mine != true) }
                             )
                             DropdownMenuItem(
                                 text = { Text("Melden") },
                                 leadingIcon = { Icon(Icons.Outlined.Flag, null) },
-                                onClick = { menu = false; onReport() }
+                                onClick = { menu = false; onReport(post) }
                             )
                         }
                     }
@@ -1019,9 +1081,62 @@ private fun PostCard(
                 )
             }
 
+            // Replies / Thread
+            val visibleReplies = replies.filter { !it.hidden || it.author?.mine == true }
+            if (visibleReplies.isNotEmpty()) {
+                var repliesExpanded by remember(post.id, visibleReplies.size) {
+                    mutableStateOf(visibleReplies.size <= 2)
+                }
+                val displayedReplies = if (repliesExpanded) visibleReplies else visibleReplies.takeLast(2)
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "Antworten (${visibleReplies.size})",
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                        if (visibleReplies.size > 2) {
+                            TextButton(
+                                onClick = { repliesExpanded = !repliesExpanded },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
+                            ) {
+                                Text(
+                                    if (repliesExpanded) "Weniger anzeigen"
+                                    else "Alle ${visibleReplies.size} Antworten",
+                                    style = MaterialTheme.typography.labelSmall
+                                )
+                            }
+                        }
+                    }
+
+                    displayedReplies.forEach { reply ->
+                        ReplyItemCard(
+                            reply = reply,
+                            busyAttachmentId = busyAttachmentId,
+                            onDelete = { onDelete(reply) },
+                            onReport = { onReport(reply) },
+                            onVote = { vote -> onVote(reply.id, vote) },
+                            onOpenAttachment = onOpenAttachment,
+                            onSaveAttachment = onSaveAttachment,
+                            loadFile = loadFile,
+                            onPreview = onPreview
+                        )
+                    }
+                }
+            }
+
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
 
-            // Footer: author + "Erledigt" tick
+            // Footer: author + Reply button + "Erledigt" tick
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Column(Modifier.weight(1f)) {
                     Text(
@@ -1037,18 +1152,32 @@ private fun PostCard(
                         )
                     }
                 }
+                TextButton(
+                    onClick = onReply,
+                    modifier = Modifier.testTag("board_reply_button_${post.id}"),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.ChatBubbleOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(4.dp))
+                    Text("Antworten", style = MaterialTheme.typography.labelMedium)
+                }
                 if (over) {
                     Text(
                         "Vorbei",
                         style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(start = 6.dp)
                     )
                 } else {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
                             .clickable { onToggleDone(!done) }
-                            .padding(start = 6.dp)
+                            .padding(start = 4.dp)
                     ) {
                         Text("Erledigt", style = MaterialTheme.typography.labelMedium)
                         Checkbox(
@@ -1061,6 +1190,158 @@ private fun PostCard(
             }
         }
     }
+}
+
+@Composable
+private fun ReplyItemCard(
+    reply: BoardPost,
+    busyAttachmentId: String?,
+    onDelete: () -> Unit,
+    onReport: () -> Unit,
+    onVote: (Boolean) -> Unit,
+    onOpenAttachment: (BoardAttachment) -> Unit,
+    onSaveAttachment: (BoardAttachment) -> Unit,
+    loadFile: suspend (BoardAttachment) -> File?,
+    onPreview: (List<BoardAttachment>, Int) -> Unit
+) {
+    val mine = reply.author?.mine == true
+    val cleanBody = remember(reply.id, reply.body) { BoardReplyHelper.cleanReplyBody(reply) }
+    val timeText = remember(reply.createdAt) { formatReplyTimestamp(reply.createdAt) }
+    var menuOpen by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("board_reply_item_${reply.id}"),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f))
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    Icons.Outlined.SubdirectoryArrowRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp)
+                )
+                Text(
+                    text = buildString {
+                        append(reply.author?.nickname.orEmpty().ifBlank { "Mitschüler" })
+                        if (timeText.isNotBlank()) append(" · $timeText")
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f)
+                )
+                Box {
+                    IconButton(
+                        onClick = { menuOpen = true },
+                        modifier = Modifier.testTag("board_reply_menu_${reply.id}")
+                    ) {
+                        Icon(
+                            Icons.Outlined.MoreVert,
+                            contentDescription = "Antwort-Optionen",
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                        if (mine) {
+                            DropdownMenuItem(
+                                text = { Text("Löschen") },
+                                leadingIcon = { Icon(Icons.Outlined.Delete, null) },
+                                onClick = { menuOpen = false; onDelete() }
+                            )
+                        } else {
+                            val votes = reply.deleteVotes
+                            DropdownMenuItem(
+                                text = { Text(if (votes?.mine == true) "Stimme zurückziehen" else "Für Löschen stimmen") },
+                                leadingIcon = { Icon(Icons.Outlined.HowToVote, null) },
+                                onClick = { menuOpen = false; onVote(votes?.mine != true) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text("Melden") },
+                                leadingIcon = { Icon(Icons.Outlined.Flag, null) },
+                                onClick = { menuOpen = false; onReport() }
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (cleanBody.isNotBlank()) {
+                LinkifiedText(
+                    text = cleanBody,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+            }
+
+            val images = reply.attachments.filter { it.isImage() }
+            val previews = reply.attachments.filter { it.canPreview() }
+            if (images.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    images.forEach { img ->
+                        ImageThumb(
+                            att = img,
+                            loadFile = loadFile,
+                            modifier = Modifier.size(92.dp),
+                            onClick = { onPreview(previews, previews.indexOf(img)) }
+                        )
+                    }
+                }
+            }
+
+            reply.attachments.filter { !it.isImage() }.forEach { att ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable {
+                            if (att.isPdf()) onPreview(previews, previews.indexOf(att)) else onOpenAttachment(att)
+                        }
+                        .padding(vertical = 2.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(attachmentIcon(att.mime), null, Modifier.size(18.dp), tint = MaterialTheme.colorScheme.primary)
+                    Text(
+                        text = att.name,
+                        style = MaterialTheme.typography.labelMedium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (busyAttachmentId == att.id) {
+                        CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                    } else {
+                        IconButton(onClick = { onSaveAttachment(att) }) {
+                            Icon(Icons.Outlined.Download, "In Downloads speichern", Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatReplyTimestamp(iso: String): String {
+    if (iso.isBlank()) return ""
+    return runCatching {
+        val local = Instant.parse(iso).atZone(java.time.ZoneId.systemDefault())
+        local.format(DateTimeFormatter.ofPattern("dd.MM., HH:mm", Locale.GERMAN))
+    }.getOrDefault("")
 }
 
 // =============================================================
@@ -1446,6 +1727,191 @@ private fun PostEditorDialog(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ReplyComposerOverlay(
+    parent: BoardPost,
+    busy: Boolean,
+    pending: List<PendingFile>,
+    embedded: Boolean,
+    onPick: (List<Uri>) -> Unit,
+    onRemovePending: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onSend: (String, List<String>) -> Unit
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun dismissKeyboard() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+    }
+
+    var replyText by remember(parent.id) { mutableStateOf("") }
+    val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenMultipleDocuments()) { uris ->
+        if (uris.isNotEmpty()) onPick(uris)
+    }
+
+    val attachmentIds = pending.filter { it.status == UploadStatus.DONE }.mapNotNull { it.fileId }
+    val uploading = pending.any { it.status == UploadStatus.UPLOADING }
+    val canSend = (replyText.trim().isNotEmpty() || attachmentIds.isNotEmpty()) && !busy && !uploading
+
+    BackHandler {
+        dismissKeyboard()
+        if (!busy) onDismiss()
+    }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.background
+    ) {
+        Scaffold(
+            contentWindowInsets = if (embedded) WindowInsets(0) else ScaffoldDefaults.contentWindowInsets,
+            topBar = {
+                TopAppBar(
+                    windowInsets = if (embedded) WindowInsets(0) else TopAppBarDefaults.windowInsets,
+                    title = { Text("Antwort schreiben", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(
+                            enabled = !busy,
+                            onClick = {
+                                dismissKeyboard()
+                                onDismiss()
+                            }
+                        ) {
+                            Icon(Icons.Outlined.Close, contentDescription = "Abbrechen")
+                        }
+                    },
+                    actions = {
+                        FilledTonalButton(
+                            enabled = canSend,
+                            onClick = {
+                                dismissKeyboard()
+                                onSend(replyText, attachmentIds)
+                            },
+                            modifier = Modifier
+                                .padding(end = 8.dp)
+                                .testTag("board_reply_send_button")
+                        ) {
+                            if (busy) {
+                                CircularProgressIndicator(Modifier.size(16.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("Senden")
+                            }
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerLow,
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = listOfNotNull(parent.subject?.takeIf { it.isNotBlank() }, parent.title)
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        if (!parent.body.isNullOrBlank()) {
+                            Text(
+                                text = parent.body,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                maxLines = 3,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+
+                OutlinedTextField(
+                    value = replyText,
+                    onValueChange = { if (it.length <= 3900) replyText = it },
+                    label = { Text("Deine Antwort (z. B. Buchseiten oder Erklärung)") },
+                    minLines = 4,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("board_reply_text_input")
+                )
+
+                Text(
+                    "Bilder oder Dateien (${attachmentIds.size}/$MAX_ATTACHMENTS)",
+                    style = MaterialTheme.typography.labelLarge
+                )
+
+                pending.forEach { p ->
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        when (p.status) {
+                            UploadStatus.UPLOADING -> CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
+                            UploadStatus.DONE -> Icon(
+                                Icons.Outlined.CheckCircle, null, Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.primary
+                            )
+                            UploadStatus.ERROR -> Icon(
+                                Icons.Outlined.ErrorOutline, null, Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                p.name,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            p.error?.let {
+                                Text(
+                                    it,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error
+                                )
+                            }
+                        }
+                        IconButton(onClick = { onRemovePending(p.localId) }) {
+                            Icon(Icons.Outlined.Close, "Entfernen", Modifier.size(16.dp))
+                        }
+                    }
+                }
+
+                OutlinedButton(
+                    onClick = { launcher.launch(PICK_TYPES) },
+                    enabled = attachmentIds.size + pending.count { it.status != UploadStatus.DONE } < MAX_ATTACHMENTS,
+                    modifier = Modifier.testTag("board_reply_attach_button")
+                ) {
+                    Icon(Icons.Outlined.AttachFile, null, Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Foto oder Datei anhängen")
+                }
+
+                Text(
+                    "Zum Beispiel ein Foto vom Lösungsweg, eine Buchseite oder eine PDF · max. 10 MB pro Datei",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
     }

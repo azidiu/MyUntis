@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.network.NetworkResult
+import com.myuntis.app.data.repository.BoardFileHelper
 import com.myuntis.app.data.repository.CacheKeys
 import com.myuntis.app.data.repository.DataCache
 import com.myuntis.app.data.repository.GradesRepository
@@ -14,14 +15,22 @@ import com.myuntis.app.data.repository.availableYearsResult
 import com.myuntis.app.domain.model.Absence
 import com.myuntis.app.domain.model.AbsenceBreakdown
 import com.myuntis.app.domain.model.AbsenceDayGroup
+import com.myuntis.app.domain.model.AbsenceMeta
+import com.myuntis.app.domain.model.AbsencePageResult
+import com.myuntis.app.domain.model.AbsenceReasonOption
 import com.myuntis.app.domain.model.AbsenceStatistics
 import com.myuntis.app.domain.model.AbsenceSubjectSummary
 import com.myuntis.app.domain.model.GradeSubjectSort
 import com.myuntis.app.domain.model.Lesson
+import com.myuntis.app.domain.model.MessageRecipientPerson
 import com.myuntis.app.domain.model.SubjectWithGrades
 import com.myuntis.app.domain.model.TimegridHourCalculator
 import com.myuntis.app.domain.model.TimegridSlot
 import dagger.hilt.android.lifecycle.HiltViewModel
+import java.io.File
+import java.time.LocalTime
+import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
@@ -112,6 +121,33 @@ enum class StatsTab(val label: String) { REGISTER("Register"), ANALYSE("Analyse"
 enum class AbsenceViewMode(val label: String) { DAYS("Nach Tagen"), SUBJECTS("Nach Fächern") }
 enum class AbsenceFilter(val label: String) { ALL("Alle"), UNEXCUSED("Offen"), EXCUSED("Entschuldigt") }
 
+sealed interface GradesScreenEvent {
+    data class OpenPdfPreview(val file: File) : GradesScreenEvent
+    data class OpenExternalPdf(val file: File) : GradesScreenEvent
+}
+
+data class AbsenceEditorState(
+    val editAbsenceId: Int? = null,
+    val startDate: LocalDate = LocalDate.now(),
+    val startTime: LocalTime = LocalTime.of(8, 0),
+    val endDate: LocalDate = LocalDate.now(),
+    val endTime: LocalTime = LocalTime.of(13, 0),
+    val reasonId: Int? = null,
+    val text: String = "",
+    val isSaving: Boolean = false,
+    val error: String? = null
+)
+
+data class ExcuseMessageState(
+    val absence: Absence,
+    val recipients: List<MessageRecipientPerson>,
+    val selectedRecipientId: Int?,
+    val reasonText: String = "",
+    val note: String = "",
+    val isSending: Boolean = false,
+    val error: String? = null
+)
+
 data class GradesUiState(
     val activeTab: GradesTab = GradesTab.GRADES,
     val activeStatsTab: StatsTab = StatsTab.REGISTER,
@@ -138,10 +174,26 @@ data class GradesUiState(
     val detailLessonId: Int? = null,
     val expanded: Set<Int> = emptySet(),          // open panels (lessonIds)
     val weeklyHours: Int = 0,                    // estimate from the timetable + timegrid
-    val subjectSort: GradeSubjectSort = GradeSubjectSort.ALPHABETICAL
+    val subjectSort: GradeSubjectSort = GradeSubjectSort.ALPHABETICAL,
+    val showCreateAbsence: Boolean = false,
+    val absenceReasons: List<AbsenceReasonOption> = emptyList(),
+    val sentExcuseSubjects: List<String> = emptyList(),
+    val absenceActionBusy: Boolean = false,
+    val absenceActionMessage: String? = null,
+    val editorState: AbsenceEditorState? = null,
+    val excuseState: ExcuseMessageState? = null,
+    val deleteConfirmTarget: Absence? = null
 ) {
     val hasSim: Boolean get() = sim.values.any { it.isNotEmpty() }
     val simCount: Int get() = sim.values.sumOf { it.size }
+
+    fun isExcuseSentFor(absence: Absence): Boolean {
+        if (absence.isExcused || sentExcuseSubjects.isEmpty()) return false
+        val dateStr = absence.date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMAN))
+        return sentExcuseSubjects.any { subj ->
+            subj.contains("Entschuldigung", ignoreCase = true) && subj.contains(dateStr)
+        }
+    }
 
     val filteredBreakdowns: List<AbsenceBreakdown>
         get() = when (absenceFilter) {
@@ -213,18 +265,25 @@ class GradesViewModel @Inject constructor(
     private val timetableRepository: TimetableRepository,
     private val sessionManager: SessionManager,
     private val dataStore: DataStoreManager,
-    private val cache: DataCache
+    private val cache: DataCache,
+    private val fileHelper: BoardFileHelper
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(GradesUiState())
     val uiState: StateFlow<GradesUiState> = _uiState.asStateFlow()
 
+    private val _events = MutableSharedFlow<GradesScreenEvent>(extraBufferCapacity = 1)
+    val events: SharedFlow<GradesScreenEvent> = _events.asSharedFlow()
+
     @Volatile private var currentTimegrid: List<TimegridSlot> = emptyList()
+    @Volatile private var cachedMeta: AbsenceMeta? = null
     private val lessonsByDate = mutableMapOf<LocalDate, List<Lesson>>()
     private val loadedTimetableDates = mutableSetOf<LocalDate>()
     private val attemptedAbsenceDates = mutableSetOf<LocalDate>()
     private val absenceTimetableMutex = Mutex()
     @Volatile private var rawAbsences: List<Absence>? = null
+
+    private val absencePageMetaKey = "absences_page_meta"
 
     init {
         // Immediate cached data (no spinner, no flicker)
@@ -236,6 +295,9 @@ class GradesViewModel @Inject constructor(
         }
         cache.get<List<Lesson>>(CacheKeys.TIMETABLE)?.let { lessons ->
             mergeLessons(lessons, markWeekCoverage = true)
+        }
+        cache.get<Pair<Boolean, List<AbsenceReasonOption>>>(absencePageMetaKey)?.let { (canCreate, reasons) ->
+            _uiState.update { it.copy(showCreateAbsence = canCreate, absenceReasons = reasons) }
         }
         cache.get<List<Absence>>(CacheKeys.ABSENCES)?.let { list ->
             rawAbsences = list
@@ -445,9 +507,31 @@ class GradesViewModel @Inject constructor(
                     ?.let { currentTimegrid = it }
             }
 
-            val r = cache.load(CacheKeys.ABSENCES, CacheKeys.MAX_AGE_MS, force) {
-                repository.getAbsences()
+            val needMeta = cache.get<Pair<Boolean, List<AbsenceReasonOption>>>(absencePageMetaKey) == null
+            val r: NetworkResult<List<Absence>> = if (force || needMeta || !hadData) {
+                val pageRes = repository.getAbsencesPage()
+                when (pageRes) {
+                    is NetworkResult.Success -> {
+                        val page = pageRes.data
+                        cache.put(absencePageMetaKey, page.showCreateAbsence to page.reasons)
+                        cache.put(CacheKeys.ABSENCES, page.absences)
+                        _uiState.update { state ->
+                            state.copy(
+                                showCreateAbsence = page.showCreateAbsence,
+                                absenceReasons = if (page.reasons.isNotEmpty()) page.reasons else state.absenceReasons
+                            )
+                        }
+                        NetworkResult.Success(page.absences)
+                    }
+                    is NetworkResult.Error -> pageRes
+                    is NetworkResult.Loading -> NetworkResult.Loading
+                }
+            } else {
+                cache.load(CacheKeys.ABSENCES, CacheKeys.MAX_AGE_MS, false) {
+                    repository.getAbsences()
+                }
             }
+
             if (r is NetworkResult.Error) {
                 _uiState.update {
                     it.copy(
@@ -462,6 +546,12 @@ class GradesViewModel @Inject constructor(
                     rawAbsences = list
                     recomputeAbsenceMetrics()
                     ensureTimetableForAbsences(list, forceRefetch = force)
+                    launch {
+                        val subjects = repository.getSentExcuseSubjects()
+                        if (subjects.isNotEmpty()) {
+                            _uiState.update { it.copy(sentExcuseSubjects = subjects) }
+                        }
+                    }
                 } else {
                     _uiState.update { it.copy(isLoadingAbsences = false, isRefreshingAbsences = false) }
                 }
@@ -608,4 +698,312 @@ class GradesViewModel @Inject constructor(
     }
 
     fun resetSim() = _uiState.update { it.copy(sim = emptyMap()) }
+
+    // ── Absence Management (Create / Edit / Delete / Excuse / PDF) ──
+
+    fun clearActionMessage() = _uiState.update { it.copy(absenceActionMessage = null) }
+
+    fun openCreateAbsence() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(absenceActionBusy = true) }
+            val meta = cachedMeta ?: when (val res = repository.getAbsencesMeta()) {
+                is NetworkResult.Success -> res.data.also { cachedMeta = it }
+                else -> null
+            }
+            val mergedReasons = (meta?.reasons.orEmpty() + _uiState.value.absenceReasons)
+                .distinctBy { it.id }
+            if (mergedReasons.isNotEmpty()) {
+                _uiState.update { it.copy(absenceReasons = mergedReasons) }
+            }
+            val defaultDate = meta?.defaultDate ?: LocalDate.now()
+            val defaultStart = meta?.defaultStartTime ?: LocalTime.of(8, 0)
+            val defaultEnd = meta?.defaultEndTime?.takeIf { it.isAfter(defaultStart) }
+                ?: defaultStart.plusHours(5).let { if (it.isBefore(defaultStart)) LocalTime.of(23, 59) else it }
+            val defaultReasonId = meta?.defaultReasonId ?: mergedReasons.firstOrNull()?.id
+
+            _uiState.update {
+                it.copy(
+                    absenceActionBusy = false,
+                    editorState = AbsenceEditorState(
+                        editAbsenceId = null,
+                        startDate = defaultDate,
+                        startTime = defaultStart,
+                        endDate = defaultDate,
+                        endTime = defaultEnd,
+                        reasonId = defaultReasonId,
+                        text = ""
+                    )
+                )
+            }
+        }
+    }
+
+    fun openEditAbsence(absence: Absence) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(absenceActionBusy = true) }
+            when (val res = repository.getAbsenceDetail(absence.id)) {
+                is NetworkResult.Success -> {
+                    val d = res.data
+                    if (!d.canEdit) {
+                        _uiState.update {
+                            it.copy(
+                                absenceActionBusy = false,
+                                absenceActionMessage = "Diese Abwesenheit kann nicht mehr direkt bearbeitet werden."
+                            )
+                        }
+                        return@launch
+                    }
+                    if (_uiState.value.absenceReasons.isEmpty()) {
+                        (repository.getAbsencesMeta() as? NetworkResult.Success)?.data?.let { meta ->
+                            cachedMeta = meta
+                            _uiState.update { it.copy(absenceReasons = meta.reasons) }
+                        }
+                    }
+                    _uiState.update {
+                        it.copy(
+                            absenceActionBusy = false,
+                            editorState = AbsenceEditorState(
+                                editAbsenceId = d.id,
+                                startDate = d.startDate,
+                                startTime = d.startTime,
+                                endDate = d.endDate,
+                                endTime = d.endTime,
+                                reasonId = d.reasonId ?: absence.reasonId.takeIf { id -> id > 0 },
+                                text = d.text
+                            )
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update {
+                        it.copy(absenceActionBusy = false, absenceActionMessage = res.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun updateEditor(transform: (AbsenceEditorState) -> AbsenceEditorState) {
+        _uiState.update { state ->
+            val current = state.editorState ?: return@update state
+            state.copy(editorState = transform(current).copy(error = null))
+        }
+    }
+
+    fun dismissEditor() {
+        _uiState.update { it.copy(editorState = null) }
+    }
+
+    fun saveEditor() {
+        val form = _uiState.value.editorState ?: return
+        if (form.isSaving) return
+        if (form.endDate.isBefore(form.startDate) ||
+            (form.endDate == form.startDate && !form.endTime.isAfter(form.startTime))
+        ) {
+            _uiState.update {
+                it.copy(editorState = form.copy(error = "Das Ende muss nach dem Beginn liegen."))
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(editorState = form.copy(isSaving = true, error = null)) }
+            val result = if (form.editAbsenceId == null) {
+                repository.createSelfAbsence(
+                    startDate = form.startDate,
+                    startTime = form.startTime,
+                    endDate = form.endDate,
+                    endTime = form.endTime,
+                    text = form.text,
+                    reasonId = form.reasonId
+                )
+            } else {
+                repository.editAbsence(
+                    absenceId = form.editAbsenceId,
+                    text = form.text,
+                    reasonId = form.reasonId
+                )
+            }
+            when (result) {
+                is NetworkResult.Success -> {
+                    val msg = if (form.editAbsenceId == null) "Abwesenheit gemeldet." else "Abwesenheit aktualisiert."
+                    _uiState.update { it.copy(editorState = null, absenceActionMessage = msg) }
+                    loadAbsences()
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update {
+                        it.copy(editorState = form.copy(isSaving = false, error = result.message))
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun requestDeleteAbsence(absence: Absence) {
+        _uiState.update { it.copy(deleteConfirmTarget = absence) }
+    }
+
+    fun dismissDeleteConfirm() {
+        _uiState.update { it.copy(deleteConfirmTarget = null) }
+    }
+
+    fun confirmDeleteAbsence() {
+        val target = _uiState.value.deleteConfirmTarget ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(deleteConfirmTarget = null, absenceActionBusy = true) }
+            when (val res = repository.deleteAbsences(listOf(target.id))) {
+                is NetworkResult.Success -> {
+                    _uiState.update {
+                        it.copy(absenceActionBusy = false, absenceActionMessage = "Abwesenheit gelöscht.")
+                    }
+                    loadAbsences()
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update {
+                        it.copy(absenceActionBusy = false, absenceActionMessage = res.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun openExcuseDialog(absence: Absence) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(absenceActionBusy = true) }
+            when (val recRes = repository.loadExcuseRecipientSuggestions()) {
+                is NetworkResult.Success -> {
+                    val (persons, suggestedId) = recRes.data
+                    if (persons.isEmpty()) {
+                        _uiState.update {
+                            it.copy(
+                                absenceActionBusy = false,
+                                absenceActionMessage = "Keine Empfänger verfügbar. Bitte ggf. direkt bearbeiten."
+                            )
+                        }
+                        return@launch
+                    }
+                    _uiState.update {
+                        it.copy(
+                            absenceActionBusy = false,
+                            excuseState = ExcuseMessageState(
+                                absence = absence,
+                                recipients = persons,
+                                selectedRecipientId = suggestedId ?: persons.firstOrNull()?.userId,
+                                reasonText = absence.reason.ifBlank { "Krankheit" },
+                                note = ""
+                            )
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update { it.copy(absenceActionBusy = false) }
+                    if (recRes.code == 403) {
+                        // Fallback: check if direct edit is permitted on this server
+                        val detail = repository.getAbsenceDetail(absence.id)
+                        if (detail is NetworkResult.Success && detail.data.canEdit) {
+                            openEditAbsence(absence)
+                        } else {
+                            _uiState.update {
+                                it.copy(absenceActionMessage = recRes.message)
+                            }
+                        }
+                    } else {
+                        _uiState.update { it.copy(absenceActionMessage = recRes.message) }
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun updateExcuse(transform: (ExcuseMessageState) -> ExcuseMessageState) {
+        _uiState.update { state ->
+            val current = state.excuseState ?: return@update state
+            state.copy(excuseState = transform(current).copy(error = null))
+        }
+    }
+
+    fun dismissExcuse() {
+        _uiState.update { it.copy(excuseState = null) }
+    }
+
+    fun sendExcuseMessage() {
+        val form = _uiState.value.excuseState ?: return
+        if (form.isSending) return
+        val recipientId = form.selectedRecipientId
+        if (recipientId == null) {
+            _uiState.update {
+                it.copy(excuseState = form.copy(error = "Bitte eine Lehrkraft als Empfänger wählen."))
+            }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(excuseState = form.copy(isSending = true, error = null)) }
+            when (
+                val res = repository.sendExcuseMessage(
+                    absence = form.absence,
+                    recipientPersonId = recipientId,
+                    reasonText = form.reasonText,
+                    note = form.note
+                )
+            ) {
+                is NetworkResult.Success -> {
+                    val dateStr = form.absence.date.format(
+                        DateTimeFormatter.ofPattern("dd.MM.yyyy", Locale.GERMAN)
+                    )
+                    _uiState.update {
+                        it.copy(
+                            excuseState = null,
+                            absenceActionMessage = "Entschuldigung per Nachricht gesendet.",
+                            sentExcuseSubjects = (it.sentExcuseSubjects + "Entschuldigung ($dateStr)").distinct()
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update {
+                        it.copy(excuseState = form.copy(isSending = false, error = res.message))
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun downloadExcusePdf() {
+        val absences = _uiState.value.filteredBreakdowns.map { it.absence }
+            .ifEmpty { _uiState.value.absences }
+        if (absences.isEmpty()) {
+            _uiState.update { it.copy(absenceActionMessage = "Keine Fehlstunden für PDF vorhanden.") }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(absenceActionBusy = true) }
+            when (val res = repository.downloadExcusePdf(absences)) {
+                is NetworkResult.Success -> {
+                    _uiState.update { it.copy(absenceActionBusy = false) }
+                    _events.emit(GradesScreenEvent.OpenPdfPreview(res.data))
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update {
+                        it.copy(absenceActionBusy = false, absenceActionMessage = res.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun openPdfExternally(file: File) {
+        _events.tryEmit(GradesScreenEvent.OpenExternalPdf(file))
+    }
+
+    fun savePdfToDownloads(file: File) {
+        val err = fileHelper.saveToDownloads(file, file.name, "application/pdf")
+        _uiState.update {
+            it.copy(absenceActionMessage = err ?: "PDF in Downloads/MyUntis gespeichert.")
+        }
+    }
 }

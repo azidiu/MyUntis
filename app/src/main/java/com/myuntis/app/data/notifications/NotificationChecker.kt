@@ -2,6 +2,7 @@ package com.myuntis.app.data.notifications
 
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.network.NetworkResult
+import com.myuntis.app.data.repository.BoardReplyHelper
 import com.myuntis.app.data.repository.BoardRepository
 import com.myuntis.app.data.repository.CacheKeys
 import com.myuntis.app.data.repository.ClassRegRepository
@@ -283,7 +284,10 @@ class NotificationChecker @Inject constructor(
                     is NetworkResult.Success -> {
                         val done = board.doneIds().first()
                         val forTomorrow = r.data.posts.filter {
-                            !it.deleted && it.type == "HOMEWORK" && it.dueDate == tomorrow.toString()
+                            !it.deleted &&
+                                !BoardReplyHelper.isReply(it) &&
+                                it.type == "HOMEWORK" &&
+                                it.dueDate == tomorrow.toString()
                         }
                         val open = forTomorrow.filter { !it.hidden && it.id !in done }
                         val due  = open.filter { "$tomorrow|board|${it.id}" !in reminded }

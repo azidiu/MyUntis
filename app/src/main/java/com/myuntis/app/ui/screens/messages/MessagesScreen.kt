@@ -2,6 +2,7 @@ package com.myuntis.app.ui.screens.messages
 
 import android.content.ActivityNotFoundException
 import android.content.Intent
+import android.net.Uri
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.animateContentSize
 import androidx.compose.animation.core.EaseInOut
@@ -26,6 +27,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.outlined.OpenInNew
+import androidx.compose.material.icons.automirrored.outlined.Reply
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
@@ -56,18 +58,25 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.myuntis.app.R
 import com.myuntis.app.data.network.NetworkResult
+import com.myuntis.app.data.notifications.NavRequests
+import com.myuntis.app.data.repository.BoardFileHelper
 import com.myuntis.app.data.repository.CacheKeys
 import com.myuntis.app.data.repository.DataCache
 import com.myuntis.app.data.repository.MessagesRepository
 import com.myuntis.app.data.repository.SessionManager
 import com.myuntis.app.domain.model.Message
 import com.myuntis.app.domain.model.MessageAttachment
+import com.myuntis.app.domain.model.MessageFolder
 import com.myuntis.app.ui.components.InAppAttachmentViewer
 import com.myuntis.app.ui.components.LoadedPreviewFile
 import com.myuntis.app.ui.components.PreviewItem
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalDateTime
@@ -98,9 +107,10 @@ sealed interface MessageScreenEvent {
 }
 
 data class MessagesUiState(
+    val activeFolder: MessageFolder = MessageFolder.INBOX,
+    val messagesByFolder: Map<MessageFolder, List<Message>> = emptyMap(),
     val isLoading: Boolean = true,
     val isRefreshing: Boolean = false,
-    val messages: List<Message> = emptyList(),
     val selectedMessageId: Int? = null,
     val isLoadingDetail: Boolean = false,
     val detailError: String? = null,
@@ -108,23 +118,31 @@ data class MessagesUiState(
     val searchQuery: String = "",
     val error: String? = null,
     val busyAttachmentKey: String? = null,
-    val snackbarMessage: String? = null
+    val actionBusy: Boolean = false,
+    val snackbarMessage: String? = null,
+    val composerState: MessageComposerState? = null,
+    val confirmDeleteTarget: Message? = null,
+    val confirmRevokeTarget: Message? = null
 ) {
-    val unreadCount: Int get() = messages.count { !it.isRead }
+    val messages: List<Message> get() = messagesByFolder[activeFolder].orEmpty()
+    val unreadCount: Int get() = messagesByFolder[MessageFolder.INBOX].orEmpty().count { !it.isRead }
     val selectedMessage: Message? get() = messages.firstOrNull { it.id == selectedMessageId }
 
     val filteredMessages: List<Message>
         get() {
             val q = searchQuery.trim().lowercase()
             return messages.filter { msg ->
-                val matchesFilter = when (filter) {
-                    MessageFilter.ALL -> true
-                    MessageFilter.UNREAD -> !msg.isRead
-                    MessageFilter.WITH_ATTACHMENTS -> msg.hasAttachments
+                val matchesFilter = when {
+                    activeFolder != MessageFolder.INBOX && filter == MessageFilter.UNREAD -> true
+                    filter == MessageFilter.ALL -> true
+                    filter == MessageFilter.UNREAD -> !msg.isRead
+                    filter == MessageFilter.WITH_ATTACHMENTS -> msg.hasAttachments
+                    else -> true
                 }
                 val matchesQuery = q.isEmpty() ||
                     msg.subject.lowercase().contains(q) ||
                     msg.sender.lowercase().contains(q) ||
+                    msg.recipientsSummary.lowercase().contains(q) ||
                     msg.preview.lowercase().contains(q) ||
                     msg.body.lowercase().contains(q)
                 matchesFilter && matchesQuery
@@ -136,7 +154,8 @@ data class MessagesUiState(
 class MessagesViewModel @Inject constructor(
     private val repo: MessagesRepository,
     private val cache: DataCache,
-    private val sessionManager: SessionManager
+    private val sessionManager: SessionManager,
+    private val fileHelper: BoardFileHelper
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(MessagesUiState())
@@ -150,21 +169,28 @@ class MessagesViewModel @Inject constructor(
     init {
         val cached = cache.get<List<Message>>(CacheKeys.MESSAGES)
         if (cached != null) {
-            _uiState.update { it.copy(isLoading = false, messages = cached) }
+            _uiState.update {
+                it.copy(
+                    isLoading = false,
+                    messagesByFolder = it.messagesByFolder + (MessageFolder.INBOX to cached)
+                )
+            }
         }
         viewModelScope.launch {
             cache.flow<List<Message>>(CacheKeys.MESSAGES).collect { list ->
                 if (list != null) {
                     _uiState.update { state ->
+                        val oldInbox = state.messagesByFolder[MessageFolder.INBOX].orEmpty()
+                        val merged = mergeDetails(list, oldInbox)
                         state.copy(
-                            isLoading = false,
-                            messages = mergeDetails(list, state.messages)
+                            isLoading = if (state.activeFolder == MessageFolder.INBOX) false else state.isLoading,
+                            messagesByFolder = state.messagesByFolder + (MessageFolder.INBOX to merged)
                         )
                     }
                 } else {
                     _uiState.update {
                         it.copy(
-                            messages = emptyList(),
+                            messagesByFolder = emptyMap(),
                             selectedMessageId = null,
                             detailError = null
                         )
@@ -178,26 +204,57 @@ class MessagesViewModel @Inject constructor(
         load(force = cached == null)
     }
 
+    fun setFolder(folder: MessageFolder) {
+        if (_uiState.value.activeFolder == folder) return
+        val existing = _uiState.value.messagesByFolder[folder]
+        _uiState.update {
+            it.copy(
+                activeFolder = folder,
+                selectedMessageId = null,
+                detailError = null,
+                error = null,
+                filter = if (folder != MessageFolder.INBOX && it.filter == MessageFilter.UNREAD) {
+                    MessageFilter.ALL
+                } else it.filter,
+                isLoading = existing == null
+            )
+        }
+        loadFolder(folder, force = existing == null)
+    }
+
     fun load(force: Boolean = false) {
+        loadFolder(_uiState.value.activeFolder, force)
+    }
+
+    private fun loadFolder(folder: MessageFolder, force: Boolean) {
         viewModelScope.launch {
-            val hasData = _uiState.value.messages.isNotEmpty()
-            _uiState.update {
-                it.copy(
-                    isLoading = !hasData,
-                    isRefreshing = hasData && force,
-                    error = null
-                )
+            val existing = _uiState.value.messagesByFolder[folder]
+            val hasData = !existing.isNullOrEmpty()
+            if (_uiState.value.activeFolder == folder) {
+                _uiState.update {
+                    it.copy(
+                        isLoading = !hasData && existing == null,
+                        isRefreshing = existing != null && force,
+                        error = null
+                    )
+                }
             }
-            val result = cache.load(CacheKeys.MESSAGES, CacheKeys.MAX_AGE_MS, force) {
-                repo.getMessages()
+
+            val result = if (folder == MessageFolder.INBOX) {
+                cache.load(CacheKeys.MESSAGES, CacheKeys.MAX_AGE_MS, force) {
+                    repo.getMessages(MessageFolder.INBOX)
+                }
+            } else {
+                repo.getMessages(folder)
             }
+
             when (result) {
                 is NetworkResult.Success -> _uiState.update { state ->
-                    val merged = mergeDetails(result.data, state.messages)
+                    val merged = mergeDetails(result.data, state.messagesByFolder[folder].orEmpty())
                     state.copy(
                         isLoading = false,
                         isRefreshing = false,
-                        messages = merged,
+                        messagesByFolder = state.messagesByFolder + (folder to merged),
                         error = null
                     )
                 }
@@ -205,10 +262,10 @@ class MessagesViewModel @Inject constructor(
                     it.copy(
                         isLoading = false,
                         isRefreshing = false,
-                        error = result.message
+                        error = if (hasData) null else result.message
                     )
                 }
-                is NetworkResult.Loading -> {}
+                is NetworkResult.Loading -> Unit
             }
         }
     }
@@ -230,42 +287,62 @@ class MessagesViewModel @Inject constructor(
     }
 
     fun selectMessage(messageId: Int) {
-        val existing = _uiState.value.messages.firstOrNull { it.id == messageId } ?: return
-        val updatedOptimistic = _uiState.value.messages.map {
+        val folder = _uiState.value.activeFolder
+        val list = _uiState.value.messagesByFolder[folder].orEmpty()
+        val existing = list.firstOrNull { it.id == messageId } ?: return
+        val wasUnread = folder == MessageFolder.INBOX && !existing.isRead
+
+        val updatedList = list.map {
             if (it.id == messageId) it.copy(isRead = true) else it
         }
-        cache.put(CacheKeys.MESSAGES, updatedOptimistic)
+        if (folder == MessageFolder.INBOX) {
+            cache.put(CacheKeys.MESSAGES, updatedList)
+        }
 
         _uiState.update {
             it.copy(
-                messages = updatedOptimistic,
+                messagesByFolder = it.messagesByFolder + (folder to updatedList),
                 selectedMessageId = messageId,
                 isLoadingDetail = !existing.isDetailLoaded,
                 detailError = null
             )
         }
 
-        if (existing.isDetailLoaded && existing.body.isNotBlank()) return
+        if (wasUnread) {
+            viewModelScope.launch { repo.markAsRead(messageId) }
+        }
+
+        val needsConfirmStatus = folder == MessageFolder.SENT && existing.confirmationTotalCount == null
+        if (existing.isDetailLoaded && existing.body.isNotBlank() && !needsConfirmStatus) return
 
         viewModelScope.launch {
-            when (val res = repo.getMessageDetail(messageId)) {
+            when (val res = repo.getMessageDetail(messageId, folder)) {
                 is NetworkResult.Success -> {
                     val detail = res.data
                     _uiState.update { state ->
-                        val nextList = state.messages.map { item ->
+                        val curFolderList = state.messagesByFolder[folder].orEmpty()
+                        val nextList = curFolderList.map { item ->
                             if (item.id == messageId) {
                                 detail.copy(
                                     preview = detail.preview.ifBlank { item.preview },
                                     isRead = true,
                                     requiresConfirmation = item.requiresConfirmation || detail.requiresConfirmation,
                                     hasAttachments = item.hasAttachments || detail.hasAttachments,
+                                    recipientsSummary = detail.recipientsSummary.ifBlank { item.recipientsSummary },
+                                    recipientPersonIds = detail.recipientPersonIds.ifEmpty { item.recipientPersonIds },
+                                    confirmationConfirmedCount = detail.confirmationConfirmedCount
+                                        ?: item.confirmationConfirmedCount,
+                                    confirmationTotalCount = detail.confirmationTotalCount
+                                        ?: item.confirmationTotalCount,
                                     isDetailLoaded = true
                                 )
                             } else item
                         }
-                        cache.put(CacheKeys.MESSAGES, nextList)
+                        if (folder == MessageFolder.INBOX) {
+                            cache.put(CacheKeys.MESSAGES, nextList)
+                        }
                         state.copy(
-                            messages = nextList,
+                            messagesByFolder = state.messagesByFolder + (folder to nextList),
                             isLoadingDetail = if (state.selectedMessageId == messageId) false else state.isLoadingDetail,
                             detailError = null
                         )
@@ -279,6 +356,392 @@ class MessagesViewModel @Inject constructor(
                     }
                 }
                 is NetworkResult.Loading -> {}
+            }
+        }
+    }
+
+    fun sendReadConfirmation(message: Message) {
+        if (_uiState.value.actionBusy) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(actionBusy = true) }
+            when (val res = repo.sendReadConfirmation(message.id)) {
+                is NetworkResult.Success -> {
+                    _uiState.update { state ->
+                        val inbox = state.messagesByFolder[MessageFolder.INBOX].orEmpty().map { m ->
+                            if (m.id == message.id) {
+                                m.copy(
+                                    requiresConfirmation = false,
+                                    confirmationDate = LocalDateTime.now().toString()
+                                )
+                            } else m
+                        }
+                        cache.put(CacheKeys.MESSAGES, inbox)
+                        state.copy(
+                            actionBusy = false,
+                            messagesByFolder = state.messagesByFolder + (MessageFolder.INBOX to inbox),
+                            snackbarMessage = "Lesebestätigung gesendet."
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update { it.copy(actionBusy = false, snackbarMessage = res.message) }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun requestRevokeMessage(message: Message) {
+        _uiState.update { it.copy(confirmRevokeTarget = message) }
+    }
+
+    fun dismissRevokeConfirm() {
+        _uiState.update { it.copy(confirmRevokeTarget = null) }
+    }
+
+    fun confirmRevokeMessage() {
+        val target = _uiState.value.confirmRevokeTarget ?: return
+        viewModelScope.launch {
+            _uiState.update { it.copy(confirmRevokeTarget = null, actionBusy = true) }
+            when (val res = repo.revokeSentMessage(target.id)) {
+                is NetworkResult.Success -> {
+                    _uiState.update { state ->
+                        val sent = state.messagesByFolder[MessageFolder.SENT].orEmpty().map { m ->
+                            if (m.id == target.id) m.copy(isRevoked = true) else m
+                        }
+                        state.copy(
+                            actionBusy = false,
+                            messagesByFolder = state.messagesByFolder + (MessageFolder.SENT to sent),
+                            snackbarMessage = "Nachricht zurückgezogen."
+                        )
+                    }
+                    loadFolder(MessageFolder.SENT, force = true)
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update { it.copy(actionBusy = false, snackbarMessage = res.message) }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun requestDeleteMessage(message: Message) {
+        _uiState.update { it.copy(confirmDeleteTarget = message) }
+    }
+
+    fun dismissDeleteConfirm() {
+        _uiState.update { it.copy(confirmDeleteTarget = null) }
+    }
+
+    fun confirmDeleteMessage() {
+        val target = _uiState.value.confirmDeleteTarget ?: return
+        val folder = _uiState.value.activeFolder
+        viewModelScope.launch {
+            _uiState.update { it.copy(confirmDeleteTarget = null, actionBusy = true) }
+            when (val res = repo.deleteMessages(listOf(target.id))) {
+                is NetworkResult.Success -> {
+                    _uiState.update { state ->
+                        val remaining = state.messagesByFolder[folder].orEmpty().filterNot { it.id == target.id }
+                        if (folder == MessageFolder.INBOX) {
+                            cache.put(CacheKeys.MESSAGES, remaining)
+                        }
+                        state.copy(
+                            actionBusy = false,
+                            messagesByFolder = state.messagesByFolder + (folder to remaining),
+                            selectedMessageId = if (state.selectedMessageId == target.id) null else state.selectedMessageId,
+                            snackbarMessage = "Nachricht gelöscht."
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update { it.copy(actionBusy = false, snackbarMessage = res.message) }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun openNewComposer() {
+        viewModelScope.launch {
+            _uiState.update { it.copy(actionBusy = true) }
+            val (recRes, permRes) = coroutineScope {
+                val r = async { repo.getMessageRecipients() }
+                val p = async { repo.getMessagePermissions() }
+                r.await() to p.await()
+            }
+            when (recRes) {
+                is NetworkResult.Error -> {
+                    _uiState.update { it.copy(actionBusy = false, snackbarMessage = recRes.message) }
+                }
+                is NetworkResult.Success -> {
+                    val perms = (permRes as? NetworkResult.Success)?.data
+                        ?: com.myuntis.app.domain.model.MessagePermissions()
+                    val option = if ("PERSON_INDIVIDUAL" in perms.recipientOptions) {
+                        "PERSON_INDIVIDUAL"
+                    } else {
+                        perms.recipientOptions.firstOrNull() ?: "PERSON_INDIVIDUAL"
+                    }
+                    _uiState.update {
+                        it.copy(
+                            actionBusy = false,
+                            composerState = MessageComposerState(
+                                mode = ComposerMode.NEW,
+                                recipientSections = recRes.data,
+                                recipientOption = option,
+                                permissions = perms
+                            )
+                        )
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun openDraftComposer(draft: Message) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(actionBusy = true) }
+            val (detailRes, recRes, permRes) = coroutineScope {
+                val d = async {
+                    if (draft.isDetailLoaded) NetworkResult.Success(draft)
+                    else repo.getMessageDetail(draft.id, MessageFolder.DRAFTS)
+                }
+                val r = async { repo.getMessageRecipients() }
+                val p = async { repo.getMessagePermissions() }
+                Triple(d.await(), r.await(), p.await())
+            }
+            val loadedDraft = (detailRes as? NetworkResult.Success)?.data ?: draft
+            val sections = (recRes as? NetworkResult.Success)?.data.orEmpty()
+            val perms = (permRes as? NetworkResult.Success)?.data
+                ?: com.myuntis.app.domain.model.MessagePermissions()
+            val option = if ("PERSON_INDIVIDUAL" in perms.recipientOptions) {
+                "PERSON_INDIVIDUAL"
+            } else {
+                perms.recipientOptions.firstOrNull() ?: "PERSON_INDIVIDUAL"
+            }
+            _uiState.update {
+                it.copy(
+                    actionBusy = false,
+                    composerState = MessageComposerState(
+                        mode = ComposerMode.EDIT_DRAFT,
+                        draftId = loadedDraft.id,
+                        recipientSections = sections,
+                        selectedRecipientIds = loadedDraft.recipientPersonIds,
+                        recipientOption = option,
+                        permissions = perms,
+                        subject = loadedDraft.subject.takeUnless { s -> s == "Ohne Betreff" }.orEmpty(),
+                        body = cleanMessageBody(loadedDraft.body.ifBlank { loadedDraft.preview })
+                    )
+                )
+            }
+        }
+    }
+
+    fun openReplyComposer(message: Message) {
+        viewModelScope.launch {
+            _uiState.update { it.copy(actionBusy = true) }
+            val (formRes, permRes) = coroutineScope {
+                val f = async { repo.getReplyForm(message.id) }
+                val p = async { repo.getMessagePermissions() }
+                f.await() to p.await()
+            }
+            val perms = (permRes as? NetworkResult.Success)?.data
+                ?: com.myuntis.app.domain.model.MessagePermissions()
+            when (formRes) {
+                is NetworkResult.Success -> {
+                    _uiState.update {
+                        it.copy(
+                            actionBusy = false,
+                            composerState = MessageComposerState(
+                                mode = ComposerMode.REPLY,
+                                replyToMessageId = message.id,
+                                replyRecipientDisplayName = formRes.data.recipientDisplayName
+                                    .ifBlank { message.sender },
+                                permissions = perms,
+                                subject = formRes.data.subject.ifBlank {
+                                    if (message.subject.startsWith("Re:", ignoreCase = true)) {
+                                        message.subject
+                                    } else "Re: ${message.subject}"
+                                }
+                            )
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update { it.copy(actionBusy = false, snackbarMessage = formRes.message) }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun updateComposer(transform: (MessageComposerState) -> MessageComposerState) {
+        _uiState.update { state ->
+            val current = state.composerState ?: return@update state
+            state.copy(composerState = transform(current).copy(error = null))
+        }
+    }
+
+    fun dismissComposer() {
+        _uiState.update { it.copy(composerState = null) }
+    }
+
+    fun addComposerAttachments(uris: List<Uri>) {
+        val form = _uiState.value.composerState ?: return
+        viewModelScope.launch {
+            val maxCount = form.permissions.maxFileCount.coerceAtLeast(1)
+            val maxSize = form.permissions.maxFileSize.coerceAtLeast(1024L)
+            val prepared = mutableListOf<BoardFileHelper.Prepared>()
+            var errMsg: String? = null
+
+            withContext(Dispatchers.IO) {
+                for (uri in uris) {
+                    if (form.attachments.size + prepared.size >= maxCount) {
+                        errMsg = "Maximal $maxCount Anhänge erlaubt."
+                        break
+                    }
+                    try {
+                        val file = fileHelper.prepare(uri)
+                        if (file.bytes.size > maxSize) {
+                            errMsg = "${file.name} überschreitet das Limit (${maxSize / (1024 * 1024)} MB)."
+                            continue
+                        }
+                        prepared.add(file)
+                    } catch (e: Exception) {
+                        errMsg = e.localizedMessage ?: "Datei konnte nicht gelesen werden."
+                    }
+                }
+            }
+            _uiState.update { state ->
+                val cur = state.composerState ?: return@update state
+                state.copy(
+                    composerState = cur.copy(
+                        attachments = cur.attachments + prepared,
+                        error = errMsg
+                    )
+                )
+            }
+        }
+    }
+
+    fun removeComposerAttachment(index: Int) {
+        _uiState.update { state ->
+            val cur = state.composerState ?: return@update state
+            state.copy(
+                composerState = cur.copy(
+                    attachments = cur.attachments.filterIndexed { i, _ -> i != index }
+                )
+            )
+        }
+    }
+
+    fun sendComposerMessage() {
+        val form = _uiState.value.composerState ?: return
+        if (form.isBusy) return
+
+        if (form.mode != ComposerMode.REPLY && form.selectedRecipientIds.isEmpty()) {
+            _uiState.update {
+                it.copy(composerState = form.copy(error = "Bitte mindestens einen Empfänger auswählen."))
+            }
+            return
+        }
+        if (form.subject.isBlank()) {
+            _uiState.update {
+                it.copy(composerState = form.copy(error = "Bitte einen Betreff eingeben."))
+            }
+            return
+        }
+        if (form.body.isBlank()) {
+            _uiState.update {
+                it.copy(composerState = form.copy(error = "Bitte einen Nachrichtentext eingeben."))
+            }
+            return
+        }
+
+        viewModelScope.launch {
+            _uiState.update { it.copy(composerState = form.copy(isBusy = true, error = null)) }
+            val result = if (form.mode == ComposerMode.REPLY && form.replyToMessageId != null) {
+                repo.sendReply(
+                    messageId = form.replyToMessageId,
+                    subject = form.subject,
+                    plainText = form.body,
+                    attachments = form.attachments
+                )
+            } else {
+                repo.sendMessage(
+                    subject = form.subject,
+                    plainText = form.body,
+                    recipientOption = form.recipientOption,
+                    recipientPersonIds = form.selectedRecipientIds,
+                    draftMessageId = form.draftId,
+                    attachments = form.attachments
+                )
+            }
+            when (result) {
+                is NetworkResult.Success -> {
+                    val replyMsgId = form.replyToMessageId
+                    _uiState.update {
+                        it.copy(
+                            composerState = null,
+                            snackbarMessage = if (form.mode == ComposerMode.REPLY) {
+                                "Antwort gesendet."
+                            } else "Nachricht gesendet."
+                        )
+                    }
+                    loadFolder(MessageFolder.SENT, force = true)
+                    if (form.draftId != null) {
+                        loadFolder(MessageFolder.DRAFTS, force = true)
+                    }
+                    if (replyMsgId != null) {
+                        val detail = repo.getMessageDetail(replyMsgId, MessageFolder.INBOX)
+                        if (detail is NetworkResult.Success) {
+                            _uiState.update { state ->
+                                val next = state.messagesByFolder[MessageFolder.INBOX].orEmpty().map {
+                                    if (it.id == replyMsgId) detail.data.copy(isRead = true, isDetailLoaded = true) else it
+                                }
+                                cache.put(CacheKeys.MESSAGES, next)
+                                state.copy(messagesByFolder = state.messagesByFolder + (MessageFolder.INBOX to next))
+                            }
+                        }
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update {
+                        it.copy(composerState = form.copy(isBusy = false, error = result.message))
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun saveComposerDraft() {
+        val form = _uiState.value.composerState ?: return
+        if (form.isBusy || form.mode == ComposerMode.REPLY) return
+        viewModelScope.launch {
+            _uiState.update { it.copy(composerState = form.copy(isBusy = true, error = null)) }
+            when (
+                val res = repo.saveDraft(
+                    draftId = form.draftId,
+                    subject = form.subject,
+                    plainText = form.body,
+                    recipientOption = form.recipientOption,
+                    recipientPersonIds = form.selectedRecipientIds,
+                    attachments = form.attachments
+                )
+            ) {
+                is NetworkResult.Success -> {
+                    _uiState.update {
+                        it.copy(composerState = null, snackbarMessage = "Entwurf gespeichert.")
+                    }
+                    loadFolder(MessageFolder.DRAFTS, force = true)
+                }
+                is NetworkResult.Error -> {
+                    _uiState.update {
+                        it.copy(composerState = form.copy(isBusy = false, error = res.message))
+                    }
+                }
+                is NetworkResult.Loading -> Unit
             }
         }
     }
@@ -407,10 +870,18 @@ fun MessagesScreen(
     viewModel: MessagesViewModel = hiltViewModel()
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val openCompose by NavRequests.openComposeMessage.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val context = LocalContext.current
     val uriHandler = LocalUriHandler.current
     var activeViewer by remember { mutableStateOf<MessageScreenEvent.OpenInAppViewer?>(null) }
+
+    LaunchedEffect(openCompose) {
+        if (openCompose) {
+            viewModel.openNewComposer()
+            NavRequests.consumeComposeMessage()
+        }
+    }
 
     LaunchedEffect(uiState.snackbarMessage) {
         uiState.snackbarMessage?.let {
@@ -474,12 +945,58 @@ fun MessagesScreen(
         )
     }
 
+    uiState.confirmDeleteTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissDeleteConfirm,
+            title = { Text("Nachricht löschen?") },
+            text = { Text("Möchtest du \"${target.subject}\" wirklich löschen?") },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmDeleteMessage) {
+                    Text("Löschen", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissDeleteConfirm) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+
+    uiState.confirmRevokeTarget?.let { target ->
+        AlertDialog(
+            onDismissRequest = viewModel::dismissRevokeConfirm,
+            title = { Text("Nachricht zurückziehen?") },
+            text = {
+                Text("Die gesendete Nachricht \"${target.subject}\" wird für Empfänger zurückgezogen.")
+            },
+            confirmButton = {
+                TextButton(onClick = viewModel::confirmRevokeMessage) {
+                    Text("Zurückziehen", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = viewModel::dismissRevokeConfirm) {
+                    Text("Abbrechen")
+                }
+            }
+        )
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 600.dp
 
         if (isTablet) {
             Scaffold(
                 snackbarHost = { SnackbarHost(snackbarHostState) },
+                floatingActionButton = {
+                    FloatingActionButton(
+                        onClick = viewModel::openNewComposer,
+                        modifier = Modifier.testTag("messages_compose_fab")
+                    ) {
+                        Icon(Icons.Outlined.Edit, contentDescription = "Neue Nachricht")
+                    }
+                },
                 topBar = {
                     TopAppBar(
                         title = {
@@ -502,6 +1019,16 @@ fun MessagesScreen(
                                     Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück")
                                 }
                             }
+                        },
+                        actions = {
+                            if (uiState.actionBusy) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier
+                                        .padding(end = 16.dp)
+                                        .size(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                            }
                         }
                     )
                 }
@@ -516,6 +1043,7 @@ fun MessagesScreen(
                             uiState = uiState,
                             onRefresh = viewModel::refresh,
                             onRetry = { viewModel.load(force = true) },
+                            onSelectFolder = viewModel::setFolder,
                             onSelectFilter = viewModel::setFilter,
                             onSearchChange = viewModel::setSearchQuery,
                             onSelectMessage = viewModel::selectMessage
@@ -534,10 +1062,16 @@ fun MessagesScreen(
                                 isLoadingDetail = uiState.isLoadingDetail,
                                 detailError = uiState.detailError,
                                 busyAttachmentKey = uiState.busyAttachmentKey,
+                                actionBusy = uiState.actionBusy,
                                 onRetryDetail = { viewModel.selectMessage(selected.id) },
                                 onOpenAttachment = { att -> viewModel.openAttachment(selected, att) },
                                 onSaveAttachment = { att -> viewModel.saveAttachment(selected.id, att) },
-                                onOpenWebUntis = viewModel::openWebUntisInBrowser
+                                onOpenWebUntis = viewModel::openWebUntisInBrowser,
+                                onSendConfirmation = { viewModel.sendReadConfirmation(selected) },
+                                onReply = { viewModel.openReplyComposer(selected) },
+                                onEditDraft = { viewModel.openDraftComposer(selected) },
+                                onRevoke = { viewModel.requestRevokeMessage(selected) },
+                                onDelete = { viewModel.requestDeleteMessage(selected) }
                             )
                         } else {
                             SelectPromptPane()
@@ -555,7 +1089,9 @@ fun MessagesScreen(
                         TopAppBar(
                             title = {
                                 Text(
-                                    selected.sender,
+                                    if (selected.folder == MessageFolder.SENT) {
+                                        selected.recipientsSummary.ifBlank { "Gesendet" }
+                                    } else selected.sender,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     fontWeight = FontWeight.SemiBold
@@ -578,16 +1114,30 @@ fun MessagesScreen(
                             isLoadingDetail = uiState.isLoadingDetail,
                             detailError = uiState.detailError,
                             busyAttachmentKey = uiState.busyAttachmentKey,
+                            actionBusy = uiState.actionBusy,
                             onRetryDetail = { viewModel.selectMessage(selected.id) },
                             onOpenAttachment = { att -> viewModel.openAttachment(selected, att) },
                             onSaveAttachment = { att -> viewModel.saveAttachment(selected.id, att) },
-                            onOpenWebUntis = viewModel::openWebUntisInBrowser
+                            onOpenWebUntis = viewModel::openWebUntisInBrowser,
+                            onSendConfirmation = { viewModel.sendReadConfirmation(selected) },
+                            onReply = { viewModel.openReplyComposer(selected) },
+                            onEditDraft = { viewModel.openDraftComposer(selected) },
+                            onRevoke = { viewModel.requestRevokeMessage(selected) },
+                            onDelete = { viewModel.requestDeleteMessage(selected) }
                         )
                     }
                 }
             } else {
                 Scaffold(
                     snackbarHost = { SnackbarHost(snackbarHostState) },
+                    floatingActionButton = {
+                        FloatingActionButton(
+                            onClick = viewModel::openNewComposer,
+                            modifier = Modifier.testTag("messages_compose_fab")
+                        ) {
+                            Icon(Icons.Outlined.Edit, contentDescription = "Neue Nachricht")
+                        }
+                    },
                     topBar = {
                         TopAppBar(
                             title = {
@@ -610,6 +1160,16 @@ fun MessagesScreen(
                                         Icon(Icons.AutoMirrored.Filled.ArrowBack, "Zurück")
                                     }
                                 }
+                            },
+                            actions = {
+                                if (uiState.actionBusy) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier
+                                            .padding(end = 16.dp)
+                                            .size(18.dp),
+                                        strokeWidth = 2.dp
+                                    )
+                                }
                             }
                         )
                     }
@@ -619,6 +1179,7 @@ fun MessagesScreen(
                             uiState = uiState,
                             onRefresh = viewModel::refresh,
                             onRetry = { viewModel.load(force = true) },
+                            onSelectFolder = viewModel::setFolder,
                             onSelectFilter = viewModel::setFilter,
                             onSearchChange = viewModel::setSearchQuery,
                             onSelectMessage = viewModel::selectMessage
@@ -626,6 +1187,18 @@ fun MessagesScreen(
                     }
                 }
             }
+        }
+
+        uiState.composerState?.let { composer ->
+            MessageComposerOverlay(
+                state = composer,
+                onUpdate = viewModel::updateComposer,
+                onAddAttachments = viewModel::addComposerAttachments,
+                onRemoveAttachment = viewModel::removeComposerAttachment,
+                onSend = viewModel::sendComposerMessage,
+                onSaveDraft = viewModel::saveComposerDraft,
+                onDismiss = viewModel::dismissComposer
+            )
         }
     }
 }
@@ -639,11 +1212,32 @@ private fun MessageListPane(
     uiState: MessagesUiState,
     onRefresh: () -> Unit,
     onRetry: () -> Unit,
+    onSelectFolder: (MessageFolder) -> Unit,
     onSelectFilter: (MessageFilter) -> Unit,
     onSearchChange: (String) -> Unit,
     onSelectMessage: (Int) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxSize()) {
+        PrimaryTabRow(selectedTabIndex = uiState.activeFolder.ordinal) {
+            MessageFolder.entries.forEach { folder ->
+                Tab(
+                    selected = uiState.activeFolder == folder,
+                    onClick = { onSelectFolder(folder) },
+                    modifier = Modifier.testTag("messages_folder_${folder.name.lowercase()}"),
+                    text = {
+                        val badge = if (folder == MessageFolder.INBOX && uiState.unreadCount > 0) {
+                            " (${uiState.unreadCount})"
+                        } else ""
+                        Text(
+                            text = "${folder.label}$badge",
+                            fontWeight = if (uiState.activeFolder == folder) FontWeight.SemiBold else FontWeight.Normal,
+                            maxLines = 1
+                        )
+                    }
+                )
+            }
+        }
+
         if (uiState.messages.isNotEmpty()) {
             OutlinedTextField(
                 value = uiState.searchQuery,
@@ -667,11 +1261,17 @@ private fun MessageListPane(
                     .testTag("messages_search_input")
             )
 
+            val availableFilters = if (uiState.activeFolder == MessageFolder.INBOX) {
+                MessageFilter.entries
+            } else {
+                listOf(MessageFilter.ALL, MessageFilter.WITH_ATTACHMENTS)
+            }
+
             LazyRow(
                 contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                items(MessageFilter.entries) { filter ->
+                items(availableFilters) { filter ->
                     val count = when (filter) {
                         MessageFilter.ALL -> uiState.messages.size
                         MessageFilter.UNREAD -> uiState.unreadCount
@@ -861,16 +1461,23 @@ private fun MessageCard(
 // =============================================================
 // DETAIL PANE
 // =============================================================
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun MessageDetailPane(
     message: Message,
     isLoadingDetail: Boolean,
     detailError: String?,
     busyAttachmentKey: String?,
+    actionBusy: Boolean,
     onRetryDetail: () -> Unit,
     onOpenAttachment: (MessageAttachment) -> Unit,
     onSaveAttachment: (MessageAttachment) -> Unit,
-    onOpenWebUntis: () -> Unit
+    onOpenWebUntis: () -> Unit,
+    onSendConfirmation: () -> Unit,
+    onReply: () -> Unit,
+    onEditDraft: () -> Unit,
+    onRevoke: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val fullDateFmt = remember { DateTimeFormatter.ofPattern("EEEE, dd. MMMM yyyy · HH:mm", Locale.GERMAN) }
     val uriHandler = LocalUriHandler.current
@@ -883,14 +1490,31 @@ private fun MessageDetailPane(
             .animateContentSize(),
         verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        // ── Subject ──────────────────────────────────────────
-        Text(
-            text = message.subject,
-            style = MaterialTheme.typography.headlineSmall,
-            fontWeight = FontWeight.Bold
-        )
+        // ── Subject & Status Badges ──────────────────────────
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Text(
+                text = message.subject,
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold
+            )
+            if (message.isRevoked || (message.confirmationTotalCount ?: 0) > 0) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    if (message.isRevoked) {
+                        MetaBadge(icon = Icons.Outlined.Undo, label = "Zurückgezogen")
+                    }
+                    val total = message.confirmationTotalCount ?: 0
+                    if (total > 0) {
+                        val confirmed = message.confirmationConfirmedCount ?: 0
+                        MetaBadge(
+                            icon = Icons.Outlined.MarkEmailRead,
+                            label = "Bestätigt: $confirmed / $total"
+                        )
+                    }
+                }
+            }
+        }
 
-        // ── Sender & Timestamp Card ──────────────────────────
+        // ── Sender / Recipients & Timestamp Card ──────────────
         Surface(
             shape = RoundedCornerShape(16.dp),
             color = MaterialTheme.colorScheme.surfaceContainerLow,
@@ -906,10 +1530,15 @@ private fun MessageDetailPane(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                SenderAvatar(name = message.sender, unread = false, size = 44)
+                val primaryParty = if (message.folder != MessageFolder.INBOX && message.recipientsSummary.isNotBlank()) {
+                    message.recipientsSummary
+                } else message.sender
+                SenderAvatar(name = primaryParty, unread = false, size = 44)
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = formatSenderDisplay(message.sender),
+                        text = if (message.folder != MessageFolder.INBOX && message.recipientsSummary.isNotBlank()) {
+                            "An: ${message.recipientsSummary}"
+                        } else formatSenderDisplay(message.sender),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold
                     )
@@ -926,6 +1555,112 @@ private fun MessageDetailPane(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                }
+            }
+        }
+
+        // ── Read Confirmation Banner ─────────────────────────
+        if (message.requiresConfirmation && message.confirmationDate == null && message.folder == MessageFolder.INBOX) {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.35f))
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(14.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f).padding(end = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "Lesebestätigung erforderlich",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                        Text(
+                            text = "Bitte bestätige den Erhalt dieser Nachricht.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = 0.85f)
+                        )
+                    }
+                    Button(
+                        onClick = onSendConfirmation,
+                        enabled = !actionBusy,
+                        modifier = Modifier.testTag("message_confirm_read_button")
+                    ) {
+                        Text("Bestätigen")
+                    }
+                }
+            }
+        } else if (message.confirmationDate != null && message.folder == MessageFolder.INBOX) {
+            MetaBadge(icon = Icons.Outlined.DoneAll, label = "Lesebestätigung gesendet")
+        }
+
+        // ── Action Row (Reply / Edit Draft / Revoke / Delete) ─
+        val canReply = message.folder == MessageFolder.INBOX && message.isReplyAllowed && !message.isRevoked
+        val canEditDraft = message.folder == MessageFolder.DRAFTS
+        val canRevoke = message.folder == MessageFolder.SENT && !message.isRevoked
+        val canDelete = message.allowDeletion || message.folder == MessageFolder.DRAFTS
+        if (canReply || canEditDraft || canRevoke || canDelete) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (canReply) {
+                    FilledTonalButton(
+                        onClick = onReply,
+                        enabled = !actionBusy,
+                        modifier = Modifier.testTag("message_reply_button")
+                    ) {
+                        Icon(
+                            Icons.AutoMirrored.Outlined.Reply,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Antworten")
+                    }
+                }
+                if (canEditDraft) {
+                    Button(
+                        onClick = onEditDraft,
+                        enabled = !actionBusy,
+                        modifier = Modifier.testTag("message_edit_draft_button")
+                    ) {
+                        Icon(Icons.Outlined.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Entwurf bearbeiten")
+                    }
+                }
+                if (canRevoke) {
+                    OutlinedButton(
+                        onClick = onRevoke,
+                        enabled = !actionBusy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error)
+                    ) {
+                        Icon(Icons.Outlined.Undo, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Zurückziehen")
+                    }
+                }
+                if (canDelete) {
+                    OutlinedButton(
+                        onClick = onDelete,
+                        enabled = !actionBusy,
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                        modifier = Modifier.testTag("message_delete_button")
+                    ) {
+                        Icon(Icons.Outlined.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Löschen")
+                    }
                 }
             }
         }
@@ -964,7 +1699,9 @@ private fun MessageDetailPane(
         }
 
         // ── Message Body ─────────────────────────────────────
-        val displayBody = message.body.ifBlank { message.preview }
+        val displayBody = remember(message.body, message.preview) {
+            cleanMessageBody(message.body.ifBlank { message.preview })
+        }
         if (displayBody.isNotBlank()) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -1117,8 +1854,7 @@ private fun MessageDetailPane(
                                         )
                                     } else {
                                         IconButton(
-                                            onClick = { onSaveAttachment(att) },
-                                            modifier = Modifier.size(36.dp)
+                                            onClick = { onSaveAttachment(att) }
                                         ) {
                                             Icon(
                                                 Icons.Outlined.Download,
@@ -1181,9 +1917,10 @@ private fun MessageDetailPane(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                         }
-                        if (reply.body.isNotBlank()) {
+                        val cleanedReply = remember(reply.body) { cleanMessageBody(reply.body) }
+                        if (cleanedReply.isNotBlank()) {
                             LinkifiedMessageText(
-                                text = reply.body,
+                                text = cleanedReply,
                                 onOpenUrl = { url -> runCatching { uriHandler.openUri(url) } }
                             )
                         }
@@ -1191,6 +1928,7 @@ private fun MessageDetailPane(
                 }
             }
         }
+        Spacer(Modifier.height(72.dp))
     }
 }
 
@@ -1469,6 +2207,26 @@ private fun MessagesLoadingShimmer() {
             )
         }
     }
+}
+
+private fun cleanMessageBody(raw: String): String {
+    if (raw.isBlank()) return ""
+    val looksHtml = raw.contains('<') && raw.contains('>')
+    val text = if (looksHtml) {
+        raw
+            .replace(Regex("(?i)<br\\s*/?>"), "\n")
+            .replace(Regex("(?i)</p>"), "\n\n")
+            .replace(Regex("(?i)</div>"), "\n")
+            .replace(Regex("(?i)</li>"), "\n")
+            .replace(Regex("<[^>]+>"), "")
+            .replace("&nbsp;", " ")
+            .replace("&amp;", "&")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+    } else raw
+    return text.replace(Regex("\n{3,}"), "\n\n").trim()
 }
 
 private fun formatSenderDisplay(raw: String): String =

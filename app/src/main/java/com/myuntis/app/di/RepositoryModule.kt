@@ -2,6 +2,7 @@ package com.myuntis.app.di
 
 import android.content.Context
 import com.myuntis.app.data.local.DataStoreManager
+import com.myuntis.app.data.network.ClassicWriteClient
 import com.myuntis.app.data.network.UntisApiService
 import com.myuntis.app.data.repository.AuthRepository
 import com.myuntis.app.data.repository.BoardFileHelper
@@ -25,8 +26,10 @@ object RepositoryModule {
 
     @Provides @Singleton
     fun provideAuthRepository(
-        api: UntisApiService, ds: DataStoreManager
-    ): AuthRepository = AuthRepository(api, ds)
+        api: UntisApiService,
+        ds: DataStoreManager,
+        classicWriteClient: ClassicWriteClient
+    ): AuthRepository = AuthRepository(api, ds, classicWriteClient)
 
     @Provides @Singleton
     fun provideTimetableRepository(
@@ -40,8 +43,15 @@ object RepositoryModule {
 
     @Provides @Singleton
     fun provideGradesRepository(
-        api: UntisApiService, ds: DataStoreManager, sessionManager: SessionManager
-    ): GradesRepository = GradesRepository(api, ds, sessionManager)
+        api: UntisApiService,
+        ds: DataStoreManager,
+        sessionManager: SessionManager,
+        classicWriteClient: ClassicWriteClient,
+        timetableRepository: TimetableRepository,
+        @ApplicationContext context: Context
+    ): GradesRepository = GradesRepository(
+        api, ds, sessionManager, classicWriteClient, timetableRepository, context
+    )
 
     @Provides @Singleton
     fun provideClassRegRepository(
@@ -59,6 +69,9 @@ object RepositoryModule {
         ds: DataStoreManager,
         sessionManager: SessionManager,
         fileHelper: BoardFileHelper,
+        classicWriteClient: ClassicWriteClient,
         @ApplicationContext context: Context
-    ): MessagesRepository = MessagesRepository(api, ds, sessionManager, fileHelper, context)
+    ): MessagesRepository = MessagesRepository(
+        api, ds, sessionManager, fileHelper, classicWriteClient, context
+    )
 }

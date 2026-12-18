@@ -26,7 +26,9 @@ sealed class NetworkResult<out T> {
     // Error: request failed, contains error message and optional HTTP code
     data class Error(
         val message: String,
-        val code: Int? = null           // HTTP status code (404, 401, etc.)
+        val code: Int? = null,          // HTTP status code (404, 401, etc.)
+        val isSessionExpired: Boolean = false,
+        val isFeatureUnsupported: Boolean = false
     ) : NetworkResult<Nothing>()
 }
 
@@ -57,6 +59,11 @@ inline fun <T, R> NetworkResult<T>.map(transform: (T) -> R): NetworkResult<R> {
     return when (this) {
         is NetworkResult.Loading -> NetworkResult.Loading
         is NetworkResult.Success -> NetworkResult.Success(transform(data))
-        is NetworkResult.Error -> NetworkResult.Error(message, code)
+        is NetworkResult.Error -> NetworkResult.Error(
+            message = message,
+            code = code,
+            isSessionExpired = isSessionExpired,
+            isFeatureUnsupported = isFeatureUnsupported
+        )
     }
 }

@@ -7,11 +7,14 @@ package com.myuntis.app.ui.screens.dashboard
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -39,6 +42,9 @@ import androidx.lifecycle.viewModelScope
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.network.NetworkResult
 import com.myuntis.app.data.network.model.BoardPost
+import com.myuntis.app.data.notifications.NavRequests
+import com.myuntis.app.data.repository.AccountCapabilitiesRepository
+import com.myuntis.app.data.repository.BoardReplyHelper
 import com.myuntis.app.data.repository.BoardRepository
 import com.myuntis.app.data.repository.CacheKeys
 import com.myuntis.app.data.repository.DataCache
@@ -46,15 +52,40 @@ import com.myuntis.app.data.repository.ExamRepository
 import com.myuntis.app.data.repository.HomeworkRepository
 import com.myuntis.app.data.repository.MensaRepository
 import com.myuntis.app.data.repository.SchoolInfoRepository
+import com.myuntis.app.data.repository.TimetableRepository
+import com.myuntis.app.data.repository.WeatherRepository
+import com.myuntis.app.domain.model.Absence
+import com.myuntis.app.domain.model.CustomNote
 import com.myuntis.app.domain.model.Exam
+import com.myuntis.app.domain.model.Holiday
 import com.myuntis.app.domain.model.Homework
+import com.myuntis.app.domain.model.Lesson
+import com.myuntis.app.domain.model.LessonCode
+import com.myuntis.app.domain.model.Message
+import com.myuntis.app.domain.model.PersonalizationSettings
+import com.myuntis.app.domain.model.SeasonTheme
+import com.myuntis.app.domain.model.SeasonThemeResolver
+import com.myuntis.app.domain.model.WeatherCondition
+import com.myuntis.app.domain.model.WeatherSnapshot
+import com.myuntis.app.domain.model.isCancelled
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.LocalTime
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import javax.inject.Inject
+
+data class NextLessonSummary(
+    val subjectShort: String,
+    val subjectName: String,
+    val room: String,
+    val startTime: LocalTime,
+    val endTime: LocalTime,
+    val isOngoing: Boolean,
+    val isSubstituted: Boolean
+)
 
 data class DashboardUiState(
     val fullName: String = "",
@@ -63,13 +94,24 @@ data class DashboardUiState(
     val mensaAvailable: Boolean = false,
     val schoolInfoAvailable: Boolean = false,
     val boardAvailable: Boolean = false,
+    val classServicesAvailable: Boolean = false,
     val upcomingHomework: List<Homework> = emptyList(),
     val openHomeworkCount: Int = 0,
+    val openNotesCount: Int = 0,
     val upcomingBoardPosts: List<BoardPost> = emptyList(),
     val openBoardCount: Int = 0,
     val upcomingExams: List<Exam> = emptyList(),
     val upcomingExamsCount: Int = 0,
-    val subjectColors: Map<String, String> = emptyMap()
+    val unreadMessagesCount: Int = 0,
+    val unexcusedAbsencesCount: Int = 0,
+    val activeHoliday: Holiday? = null,
+    val upcomingHoliday: Holiday? = null,
+    val nextLesson: NextLessonSummary? = null,
+    val hadLessonsToday: Boolean = false,
+    val subjectColors: Map<String, String> = emptyMap(),
+    val customTileOrder: List<String> = emptyList(),
+    val weatherSnapshot: WeatherSnapshot? = null,
+    val activeSeason: SeasonTheme? = null
 )
 
 internal object DashboardOverviewHelper {
@@ -93,6 +135,7 @@ internal object DashboardOverviewHelper {
     ): Pair<List<BoardPost>, Int> {
         val open = posts.filter { post ->
             if (post.deleted) return@filter false
+            if (BoardReplyHelper.isReply(post)) return@filter false
             if (post.id in doneIds) return@filter false
             val due = post.dueDate?.let { runCatching { LocalDate.parse(it) }.getOrNull() }
             if (post.type == "EXAM" && due?.isBefore(today) == true) return@filter false
@@ -135,15 +178,64 @@ internal object DashboardOverviewHelper {
         return upcoming.take(limit) to upcoming.size
     }
 
+    fun nextLessonToday(
+        lessons: List<Lesson>,
+        today: LocalDate = LocalDate.now(),
+        now: LocalTime = LocalTime.now()
+    ): Pair<NextLessonSummary?, Boolean> {
+        val todays = lessons
+            .filter { it.date == today && !it.isCancelled }
+            .sortedWith(compareBy<Lesson> { it.startTime }.thenBy { it.endTime }.thenBy { it.id })
+        if (todays.isEmpty()) return null to false
+
+        val candidate = todays.firstOrNull { it.endTime.isAfter(now) } ?: return null to true
+        val ongoing = !now.isBefore(candidate.startTime) && candidate.endTime.isAfter(now)
+        return NextLessonSummary(
+            subjectShort = candidate.subject.shortName.ifBlank { candidate.subject.longName },
+            subjectName = candidate.subject.longName.ifBlank { candidate.subject.shortName },
+            room = candidate.rooms.firstOrNull().orEmpty(),
+            startTime = candidate.startTime,
+            endTime = candidate.endTime,
+            isOngoing = ongoing,
+            isSubstituted = candidate.code == LessonCode.IRREGULAR || candidate.code == LessonCode.ADDITIONAL
+        ) to true
+    }
+
+    fun activeOrUpcomingHoliday(
+        holidays: List<Holiday>,
+        today: LocalDate = LocalDate.now()
+    ): Pair<Holiday?, Holiday?> {
+        val active = holidays.firstOrNull { it.contains(today) }
+        val upcoming = if (active == null) {
+            holidays
+                .filter { it.startDate.isAfter(today) && !it.startDate.isAfter(today.plusDays(14)) }
+                .minByOrNull { it.startDate }
+        } else null
+        return active to upcoming
+    }
+
     fun orderedTileRoutes(
         mensaAvailable: Boolean,
         schoolInfoAvailable: Boolean,
-        boardAvailable: Boolean
+        boardAvailable: Boolean,
+        customOrder: List<String> = emptyList()
     ): List<String> = buildDashboardFeatureCards(
         mensaAvailable = mensaAvailable,
         schoolInfoAvailable = schoolInfoAvailable,
-        boardAvailable = boardAvailable
+        boardAvailable = boardAvailable,
+        customOrder = customOrder
     ).map { it.route }
+
+    fun moveTile(currentRoutes: List<String>, route: String, delta: Int): List<String> {
+        val index = currentRoutes.indexOf(route)
+        if (index < 0) return currentRoutes
+        val target = index + delta
+        if (target !in currentRoutes.indices) return currentRoutes
+        val mutable = currentRoutes.toMutableList()
+        val item = mutable.removeAt(index)
+        mutable.add(target, item)
+        return mutable
+    }
 }
 
 @HiltViewModel
@@ -154,7 +246,10 @@ class DashboardViewModel @Inject constructor(
     private val cache: DataCache,
     private val homeworkRepository: HomeworkRepository,
     private val examRepository: ExamRepository,
-    private val boardRepository: BoardRepository
+    private val boardRepository: BoardRepository,
+    private val timetableRepository: TimetableRepository,
+    private val capabilitiesRepository: AccountCapabilitiesRepository,
+    private val weatherRepository: WeatherRepository
 ) : ViewModel() {
 
     private val boardPosts = MutableStateFlow<List<BoardPost>>(emptyList())
@@ -163,9 +258,10 @@ class DashboardViewModel @Inject constructor(
         dataStore.userProfile,
         mensaRepository.supportedFlow,
         schoolInfoRepository.supportedFlow,
-        dataStore.subjectColors
-    ) { profile, mensa, schoolInfo, colors ->
-        Tuple4(profile, mensa, schoolInfo, colors)
+        dataStore.subjectColors,
+        capabilitiesRepository.capabilities
+    ) { profile, mensa, schoolInfo, colors, caps ->
+        Tuple5(profile, mensa, schoolInfo, colors, caps)
     }
 
     private val overviewData = combine(
@@ -177,11 +273,37 @@ class DashboardViewModel @Inject constructor(
         Tuple4(homework.orEmpty(), exams.orEmpty(), posts, doneIds)
     }
 
+    private val livePulseData = combine(
+        cache.flow<List<Lesson>>(CacheKeys.TIMETABLE),
+        cache.flow<List<Message>>(CacheKeys.MESSAGES),
+        cache.flow<List<Absence>>(CacheKeys.ABSENCES),
+        cache.flow<List<Holiday>>(CacheKeys.HOLIDAYS),
+        dataStore.customNotes
+    ) { lessons, messages, absences, holidays, notes ->
+        Tuple5(
+            lessons.orEmpty(),
+            messages.orEmpty(),
+            absences.orEmpty(),
+            holidays.orEmpty(),
+            notes
+        )
+    }
+
+    private val personalizationPulse = combine(
+        dataStore.personalizationSettings,
+        weatherRepository.weatherState
+    ) { settings, weather ->
+        settings to weather
+    }
+
     val uiState: StateFlow<DashboardUiState> = combine(
         profileAndFlags,
-        overviewData
-    ) { (profile, mensa, schoolInfo, colors), (homework, exams, posts, doneIds) ->
-        val hour = java.time.LocalTime.now().hour
+        overviewData,
+        livePulseData,
+        personalizationPulse
+    ) { (profile, mensa, schoolInfo, colors, caps), (homework, exams, posts, doneIds), (lessons, messages, absences, holidays, notes), (personalization, weatherState) ->
+        val nowTime = LocalTime.now()
+        val hour = nowTime.hour
         val greeting = when {
             hour in 0..11  -> "Guten Morgen"
             hour in 12..17 -> "Guten Nachmittag"
@@ -190,12 +312,17 @@ class DashboardViewModel @Inject constructor(
         val today = LocalDate.now()
         val isStudent = profile.personType == 5
         val (hwTop, hwOpenCount) = DashboardOverviewHelper.upcomingHomework(homework, today)
+        val openNotesCount = notes.count { !it.isCompleted }
         val (boardTop, boardOpenCount) = if (isStudent) {
             DashboardOverviewHelper.upcomingBoardPosts(posts, doneIds, today)
         } else {
             emptyList<BoardPost>() to 0
         }
         val (examsTop, examsCount) = DashboardOverviewHelper.upcomingExams(exams, today)
+        val unreadMsgs = messages.count { !it.isRead }
+        val unexcusedAbsences = absences.count { !it.isExcused }
+        val (activeHol, upcomingHol) = DashboardOverviewHelper.activeOrUpcomingHoliday(holidays, today)
+        val (nextLesson, hadToday) = DashboardOverviewHelper.nextLessonToday(lessons, today, nowTime)
 
         DashboardUiState(
             fullName = profile.fullName.ifBlank { profile.className },
@@ -204,13 +331,24 @@ class DashboardViewModel @Inject constructor(
             mensaAvailable = mensa,
             schoolInfoAvailable = schoolInfo,
             boardAvailable = isStudent,
+            classServicesAvailable = caps.classServicesSupported,
             upcomingHomework = hwTop,
             openHomeworkCount = hwOpenCount,
+            openNotesCount = openNotesCount,
             upcomingBoardPosts = boardTop,
             openBoardCount = boardOpenCount,
             upcomingExams = examsTop,
             upcomingExamsCount = examsCount,
-            subjectColors = colors
+            unreadMessagesCount = unreadMsgs,
+            unexcusedAbsencesCount = unexcusedAbsences,
+            activeHoliday = activeHol,
+            upcomingHoliday = upcomingHol,
+            nextLesson = nextLesson,
+            hadLessonsToday = hadToday,
+            subjectColors = colors,
+            customTileOrder = personalization.dashboardTileOrder,
+            weatherSnapshot = if (personalization.weatherEnabled) weatherState.snapshot else null,
+            activeSeason = if (personalization.seasonEnabled) SeasonThemeResolver.resolve(today) else null
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, DashboardUiState())
 
@@ -226,6 +364,13 @@ class DashboardViewModel @Inject constructor(
             if (cache.get<List<Exam>>(CacheKeys.EXAMS) == null) {
                 cache.load(CacheKeys.EXAMS, CacheKeys.MAX_AGE_MS, force = false) {
                     examRepository.getExams()
+                }
+            }
+        }
+        viewModelScope.launch {
+            if (cache.get<List<Holiday>>(CacheKeys.HOLIDAYS) == null) {
+                cache.load(CacheKeys.HOLIDAYS, CacheKeys.OLD_YEAR_MAX_AGE_MS, force = false) {
+                    timetableRepository.getHolidays()
                 }
             }
         }
@@ -247,6 +392,7 @@ class DashboardViewModel @Inject constructor(
 }
 
 private data class Tuple4<A, B, C, D>(val a: A, val b: B, val c: C, val d: D)
+private data class Tuple5<A, B, C, D, E>(val a: A, val b: B, val c: C, val d: D, val e: E)
 
 internal data class FeatureCard(
     val title: String,
@@ -258,7 +404,7 @@ internal data class FeatureCard(
 
 private val timetableCard = FeatureCard(
     title = "Stundenplan",
-    subtitle = "Woche & Monat",
+    subtitle = "Eigener & fremde Pläne",
     icon = Icons.Outlined.CalendarMonth,
     color = Color(0xFF1565C0),
     route = "timetable"
@@ -266,15 +412,15 @@ private val timetableCard = FeatureCard(
 
 private val messagesCard = FeatureCard(
     title = "Nachrichten",
-    subtitle = "Schule & Direktion",
+    subtitle = "Eingang, Gesendet & Schreiben",
     icon = Icons.Outlined.Email,
     color = Color(0xFF0277BD),
     route = "messages"
 )
 
 private val gradesCard = FeatureCard(
-    title = "Noten",
-    subtitle = "Beurteilungen & Fehlstunden",
+    title = "Noten & Fehlzeiten",
+    subtitle = "Noten, Melden & Entschuldigen",
     icon = Icons.Outlined.Star,
     color = Color(0xFFE65100),
     route = "grades"
@@ -298,15 +444,15 @@ private val boardCard = FeatureCard(
 
 private val mensaCard = FeatureCard(
     title = "Mensa",
-    subtitle = "Speiseplan",
+    subtitle = "Speiseplan & Fotos",
     icon = Icons.Outlined.Restaurant,
     color = Color(0xFF00796B),
     route = "mensa"
 )
 
 private val homeworkCard = FeatureCard(
-    title = "Aufgaben",
-    subtitle = "Hausaufgaben",
+    title = "Aufgaben & Notizen",
+    subtitle = "Hausaufgaben & Erinnerungen",
     icon = Icons.AutoMirrored.Outlined.Assignment,
     color = Color(0xFF2E7D32),
     route = "homework"
@@ -314,7 +460,7 @@ private val homeworkCard = FeatureCard(
 
 private val classRegCard = FeatureCard(
     title = "Klassenbuch",
-    subtitle = "Einträge",
+    subtitle = "Einträge & Klassendienste",
     icon = Icons.AutoMirrored.Outlined.MenuBook,
     color = Color(0xFFAD1457),
     route = "classreg"
@@ -330,7 +476,7 @@ private val schoolInfoCard = FeatureCard(
 
 private val settingsCard = FeatureCard(
     title = "Einstellungen",
-    subtitle = "Dark Mode, Farben",
+    subtitle = "Konto, 2FA & Design",
     icon = Icons.Outlined.Settings,
     color = Color(0xFF37474F),
     route = "settings"
@@ -339,21 +485,26 @@ private val settingsCard = FeatureCard(
 internal fun buildDashboardFeatureCards(
     mensaAvailable: Boolean,
     schoolInfoAvailable: Boolean,
-    boardAvailable: Boolean
-): List<FeatureCard> = buildList {
-    // 1. Stundenplan, 2. Nachrichten, 3. Noten, 4. Prüfungen,
-    // 5. Schwarzes Brett, 6. Mensa, 7. Aufgaben, 8. Klassenbuch,
-    // vorletzte: Schulinformationen, letzte: Einstellungen
-    add(timetableCard)
-    add(messagesCard)
-    add(gradesCard)
-    add(examsCard)
-    if (boardAvailable) add(boardCard)
-    if (mensaAvailable) add(mensaCard)
-    add(homeworkCard)
-    add(classRegCard)
-    if (schoolInfoAvailable) add(schoolInfoCard)
-    add(settingsCard)
+    boardAvailable: Boolean,
+    customOrder: List<String> = emptyList()
+): List<FeatureCard> {
+    val defaultCards = buildList {
+        add(timetableCard)
+        add(messagesCard)
+        add(gradesCard)
+        add(examsCard)
+        if (boardAvailable) add(boardCard)
+        if (mensaAvailable) add(mensaCard)
+        add(homeworkCard)
+        add(classRegCard)
+        if (schoolInfoAvailable) add(schoolInfoCard)
+        add(settingsCard)
+    }
+    if (customOrder.isEmpty()) return defaultCards
+    val byRoute = defaultCards.associateBy { it.route }
+    val ordered = customOrder.mapNotNull { byRoute[it] }
+    val remaining = defaultCards.filter { it.route !in customOrder }
+    return ordered + remaining
 }
 
 @Composable
@@ -373,18 +524,46 @@ fun DashboardScreen(
     val cards = remember(
         uiState.mensaAvailable,
         uiState.schoolInfoAvailable,
-        uiState.boardAvailable
+        uiState.boardAvailable,
+        uiState.customTileOrder
     ) {
         buildDashboardFeatureCards(
             mensaAvailable = uiState.mensaAvailable,
             schoolInfoAvailable = uiState.schoolInfoAvailable,
-            boardAvailable = uiState.boardAvailable
+            boardAvailable = uiState.boardAvailable,
+            customOrder = uiState.customTileOrder
         )
     }
 
+    val badges = remember(
+        uiState.unreadMessagesCount,
+        uiState.unexcusedAbsencesCount,
+        uiState.openHomeworkCount,
+        uiState.openNotesCount,
+        uiState.upcomingExamsCount,
+        uiState.openBoardCount
+    ) {
+        buildMap {
+            if (uiState.unreadMessagesCount > 0) {
+                put("messages", "${uiState.unreadMessagesCount} neu")
+            }
+            if (uiState.unexcusedAbsencesCount > 0) {
+                put("grades", "${uiState.unexcusedAbsencesCount} offen")
+            }
+            val tasksTotal = uiState.openHomeworkCount + uiState.openNotesCount
+            if (tasksTotal > 0) {
+                put("homework", "$tasksTotal offen")
+            }
+            if (uiState.upcomingExamsCount > 0) {
+                put("exams", "${uiState.upcomingExamsCount}")
+            }
+            if (uiState.openBoardCount > 0) {
+                put("board", "${uiState.openBoardCount}")
+            }
+        }
+    }
+
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        // Dashboard sits beside the ~86dp NavigationRail on tablets, so >= 700dp inner width
-        // covers standard tablets in both landscape and large portrait layouts.
         val isTwoPaneTablet = maxWidth >= 700.dp
         val isMediumTablet  = maxWidth >= 520.dp
 
@@ -395,7 +574,7 @@ fun DashboardScreen(
                     .padding(20.dp),
                 horizontalArrangement = Arrangement.spacedBy(20.dp)
             ) {
-                // Left Pane: Welcome hero card + live overviews (Aufgaben, Schwarzes Brett, Prüfungen)
+                // Left Pane: Hero + Quick Actions + Live Overviews
                 Column(
                     modifier = Modifier
                         .weight(0.42f)
@@ -406,7 +585,14 @@ fun DashboardScreen(
                     DashboardHeroCard(
                         uiState = uiState,
                         today = today,
-                        rounded = true
+                        rounded = true,
+                        onTimetableClick = { onNavigate("timetable") }
+                    )
+
+                    DashboardQuickActionsRow(
+                        classServicesAvailable = uiState.classServicesAvailable,
+                        onNavigate = onNavigate,
+                        modifier = Modifier.fillMaxWidth()
                     )
 
                     UpcomingHomeworkOverviewCard(
@@ -433,14 +619,14 @@ fun DashboardScreen(
                     Spacer(Modifier.height(4.dp))
                 }
 
-                // Right Pane: Feature grid
+                // Right Pane: Feature grid (max 10 boxes)
                 Column(
                     modifier = Modifier
                         .weight(0.58f)
                         .fillMaxHeight()
                 ) {
                     Text(
-                        "Übersicht",
+                        "Bereiche",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -456,6 +642,7 @@ fun DashboardScreen(
                         items(cards, key = { it.route }) { card ->
                             FeatureCardItem(
                                 card = card,
+                                badgeText = badges[card.route],
                                 aspectRatio = 1.55f,
                                 onClick = { onNavigate(card.route) }
                             )
@@ -464,55 +651,164 @@ fun DashboardScreen(
                 }
             }
         } else {
-            Column(modifier = Modifier.fillMaxSize()) {
-                DashboardHeroCard(
-                    uiState = uiState,
-                    today = today,
-                    rounded = isMediumTablet,
-                    modifier = if (isMediumTablet) {
-                        Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
-                    } else {
-                        Modifier
-                    }
-                )
+            val columnCount = if (isMediumTablet) 3 else 2
+            LazyVerticalGrid(
+                columns = GridCells.Fixed(columnCount),
+                modifier = Modifier.fillMaxSize(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                item(span = { GridItemSpan(columnCount) }) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        DashboardHeroCard(
+                            uiState = uiState,
+                            today = today,
+                            rounded = isMediumTablet,
+                            onTimetableClick = { onNavigate("timetable") },
+                            modifier = if (isMediumTablet) {
+                                Modifier.padding(start = 14.dp, end = 14.dp, top = 12.dp)
+                            } else {
+                                Modifier
+                            }
+                        )
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 12.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    Text(
-                        "Übersicht",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                    HorizontalDivider(
-                        modifier = Modifier.weight(1f),
-                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                    )
+                        Spacer(Modifier.height(10.dp))
+
+                        DashboardQuickActionsRow(
+                            classServicesAvailable = uiState.classServicesAvailable,
+                            onNavigate = onNavigate,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp)
+                        )
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 2.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Text(
+                                "Bereiche",
+                                style = MaterialTheme.typography.titleSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            HorizontalDivider(
+                                modifier = Modifier.weight(1f),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                            )
+                        }
+                    }
                 }
 
-                LazyVerticalGrid(
-                    columns = GridCells.Fixed(if (isMediumTablet) 3 else 2),
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 14.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp)
-                ) {
-                    items(cards, key = { it.route }) { card ->
+                items(cards, key = { it.route }) { card ->
+                    val index = cards.indexOf(card)
+                    val col = index % columnCount
+                    val startPad = if (col == 0) 14.dp else 0.dp
+                    val endPad = if (col == columnCount - 1) 14.dp else 0.dp
+                    Box(modifier = Modifier.padding(start = startPad, end = endPad)) {
                         FeatureCardItem(
                             card = card,
-                            aspectRatio = if (isMediumTablet) 1.4f else 1.3f,
+                            badgeText = badges[card.route],
+                            aspectRatio = if (isMediumTablet) 1.38f else 1.26f,
                             onClick = { onNavigate(card.route) }
                         )
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun DashboardQuickActionsRow(
+    classServicesAvailable: Boolean,
+    onNavigate: (String) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        QuickActionChip(
+            icon = Icons.Outlined.Edit,
+            label = "Nachricht",
+            testTag = "quick_action_message",
+            onClick = {
+                NavRequests.requestComposeMessage()
+                onNavigate("messages")
+            }
+        )
+        QuickActionChip(
+            icon = Icons.Outlined.EventBusy,
+            label = "Abwesenheit",
+            testTag = "quick_action_absence",
+            onClick = {
+                NavRequests.requestAbsencesTab()
+                onNavigate("grades")
+            }
+        )
+        QuickActionChip(
+            icon = Icons.Outlined.StickyNote2,
+            label = "Notiz",
+            testTag = "quick_action_note",
+            onClick = {
+                NavRequests.requestNotesTab()
+                onNavigate("homework")
+            }
+        )
+        if (classServicesAvailable) {
+            QuickActionChip(
+                icon = Icons.Outlined.CleaningServices,
+                label = "Klassendienst",
+                testTag = "quick_action_duty",
+                onClick = {
+                    NavRequests.requestClassDutiesTab()
+                    onNavigate("classreg")
+                }
+            )
+        }
+    }
+}
+
+@Composable
+private fun QuickActionChip(
+    icon: ImageVector,
+    label: String,
+    testTag: String,
+    onClick: () -> Unit
+) {
+    Surface(
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .testTag(testTag)
+            .clip(RoundedCornerShape(12.dp))
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.size(16.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = FontWeight.Medium,
+                maxLines = 1
+            )
         }
     }
 }
@@ -820,81 +1116,194 @@ private fun DashboardHeroCard(
     uiState: DashboardUiState,
     today: String,
     rounded: Boolean,
+    onTimetableClick: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val shape = if (rounded) RoundedCornerShape(20.dp) else RoundedCornerShape(0.dp)
+    val timeFmt = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.GERMAN) }
+    val shortDateFmt = remember { DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMAN) }
+
+    val heroGradient = remember(uiState.weatherSnapshot, uiState.activeSeason) {
+        val weather = uiState.weatherSnapshot
+        val season = uiState.activeSeason
+        when {
+            weather?.condition == WeatherCondition.SNOW -> listOf(
+                Color(0xFF0D3252), Color(0xFF155E8A), Color(0xFF2882B8)
+            )
+            weather?.condition == WeatherCondition.RAIN || weather?.condition == WeatherCondition.STORM -> listOf(
+                Color(0xFF1A283A), Color(0xFF28425E), Color(0xFF395B7A)
+            )
+            season == SeasonTheme.CHRISTMAS -> listOf(
+                Color(0xFF143D1C), Color(0xFF1B5E20), Color(0xFF2E7D32)
+            )
+            season == SeasonTheme.EASTER || season == SeasonTheme.SPRING -> listOf(
+                Color(0xFF1E5631), Color(0xFF2E7D32), Color(0xFF43A047)
+            )
+            season == SeasonTheme.SUMMER_CHILL || (weather?.condition == WeatherCondition.CLEAR && weather.isDay) -> listOf(
+                Color(0xFF9E3A08), Color(0xFFD86018), Color(0xFFE68A1E)
+            )
+            season == SeasonTheme.AUTUMN -> listOf(
+                Color(0xFF6B2A0C), Color(0xFFBF4E14), Color(0xFFD46B27)
+            )
+            weather?.condition == WeatherCondition.CLEAR && !weather.isDay -> listOf(
+                Color(0xFF121842), Color(0xFF283593), Color(0xFF3949AB)
+            )
+            else -> listOf(
+                Color(0xFF102A6B), Color(0xFF1565C0), Color(0xFF1976D2)
+            )
+        }
+    }
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(
-                Brush.verticalGradient(
-                    listOf(Color(0xFF1A237E), Color(0xFF1565C0))
-                )
-            )
-            .padding(horizontal = 20.dp, vertical = 22.dp)
+            .background(Brush.linearGradient(heroGradient))
     ) {
-        Column {
-            Text(
-                uiState.greeting,
-                style = MaterialTheme.typography.titleMedium,
-                color = Color.White.copy(alpha = 0.85f)
-            )
-            Text(
-                uiState.fullName.ifBlank { "Willkommen" },
-                style = MaterialTheme.typography.headlineMedium,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = Color.White.copy(alpha = 0.16f)
-                ) {
-                    Row(
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(
-                            Icons.Outlined.DateRange,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Text(
-                            today,
-                            style = MaterialTheme.typography.bodySmall,
-                            color = Color.White,
-                            fontSize = 11.sp
-                        )
-                    }
-                }
+        // Subtle geometric glow accent
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .offset(x = 36.dp, y = (-28).dp)
+                .size(140.dp)
+                .clip(CircleShape)
+                .background(Color.White.copy(alpha = 0.07f))
+        )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Column {
+                Text(
+                    text = uiState.greeting,
+                    style = MaterialTheme.typography.titleMedium,
+                    color = Color.White.copy(alpha = 0.85f)
+                )
+                Text(
+                    text = uiState.fullName.ifBlank { "Willkommen" },
+                    style = MaterialTheme.typography.headlineMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+
+            Row(
+                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                HeroPill(icon = Icons.Outlined.DateRange, text = today)
                 if (uiState.className.isNotBlank()) {
-                    Surface(
-                        shape = RoundedCornerShape(20.dp),
-                        color = Color.White.copy(alpha = 0.16f)
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.Group,
-                                contentDescription = null,
-                                tint = Color.White,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Text(
-                                uiState.className,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color.White,
-                                fontSize = 11.sp
-                            )
-                        }
+                    HeroPill(icon = Icons.Outlined.Group, text = uiState.className)
+                }
+                uiState.weatherSnapshot?.let { weather ->
+                    val wIcon = when (weather.condition) {
+                        WeatherCondition.CLEAR -> if (weather.isDay) Icons.Outlined.WbSunny else Icons.Outlined.NightsStay
+                        WeatherCondition.CLOUDY, WeatherCondition.FOG -> Icons.Outlined.Cloud
+                        WeatherCondition.RAIN -> Icons.Outlined.WaterDrop
+                        WeatherCondition.SNOW -> Icons.Outlined.AcUnit
+                        WeatherCondition.STORM -> Icons.Outlined.Thunderstorm
                     }
+                    val cityPart = weather.locationName.takeIf { it.isNotBlank() }?.let { " · $it" }.orEmpty()
+                    HeroPill(
+                        icon = wIcon,
+                        text = "${weather.formattedTemperature} ${weather.condition.label}$cityPart"
+                    )
+                }
+                uiState.activeSeason?.let { season ->
+                    HeroPill(
+                        icon = Icons.Outlined.AutoAwesome,
+                        text = season.displayTitle
+                    )
+                }
+                uiState.activeHoliday?.let { holiday ->
+                    HeroPill(
+                        icon = Icons.Outlined.BeachAccess,
+                        text = "Ferien: ${holiday.name}"
+                    )
+                } ?: uiState.upcomingHoliday?.let { holiday ->
+                    HeroPill(
+                        icon = Icons.Outlined.Event,
+                        text = "Ab ${holiday.startDate.format(shortDateFmt)}: ${holiday.name}"
+                    )
+                }
+            }
+
+            // Live Focus Bar (clickable -> Timetable)
+            val focusText: String
+            val focusIcon: ImageVector
+            val focusColorTint: Color
+            when {
+                uiState.activeHoliday != null -> {
+                    val hol = uiState.activeHoliday
+                    focusIcon = Icons.Outlined.Celebration
+                    focusText = "${hol.longName} bis ${hol.endDate.format(shortDateFmt)}"
+                    focusColorTint = Color(0xFFFFE082)
+                }
+                uiState.nextLesson != null -> {
+                    val lesson = uiState.nextLesson
+                    val roomPart = if (lesson.room.isNotBlank()) " · Raum ${lesson.room}" else ""
+                    focusIcon = if (lesson.isOngoing) Icons.Outlined.PlayCircle else Icons.Outlined.Schedule
+                    focusText = if (lesson.isOngoing) {
+                        "Läuft: ${lesson.subjectName}$roomPart bis ${lesson.endTime.format(timeFmt)}"
+                    } else {
+                        "Nächste: ${lesson.subjectName}$roomPart ab ${lesson.startTime.format(timeFmt)}"
+                    }
+                    focusColorTint = if (lesson.isSubstituted) Color(0xFFFFCC80) else Color.White
+                }
+                uiState.hadLessonsToday -> {
+                    focusIcon = Icons.Outlined.CheckCircle
+                    focusText = "Unterricht für heute beendet"
+                    focusColorTint = Color(0xFFA5D6A7)
+                }
+                else -> {
+                    focusIcon = Icons.Outlined.CalendarToday
+                    focusText = "Zum aktuellen Stundenplan"
+                    focusColorTint = Color.White
+                }
+            }
+
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("hero_live_focus")
+                    .clip(RoundedCornerShape(12.dp))
+                    .clickable(onClick = onTimetableClick),
+                shape = RoundedCornerShape(12.dp),
+                color = Color.White.copy(alpha = 0.14f)
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = focusIcon,
+                        contentDescription = null,
+                        tint = focusColorTint,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = focusText,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Medium,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                        contentDescription = "Stundenplan öffnen",
+                        tint = Color.White.copy(alpha = 0.85f),
+                        modifier = Modifier.size(16.dp)
+                    )
                 }
             }
         }
@@ -902,11 +1311,41 @@ private fun DashboardHeroCard(
 }
 
 @Composable
+private fun HeroPill(icon: ImageVector, text: String) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = Color.White.copy(alpha = 0.16f)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(14.dp)
+            )
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                color = Color.White,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+    }
+}
+
+@Composable
 private fun FeatureCardItem(
     card: FeatureCard,
+    badgeText: String? = null,
     aspectRatio: Float = 1.3f,
     onClick: () -> Unit
 ) {
+    val isDark = MaterialTheme.colorScheme.surface.luminance() < 0.5f
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -915,44 +1354,70 @@ private fun FeatureCardItem(
             .clickable(onClick = onClick),
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surface
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow
         ),
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 1.dp)
     ) {
         Column(
             modifier = Modifier
                 .fillMaxSize()
-                .padding(16.dp),
+                .padding(14.dp),
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(card.color.copy(alpha = 0.12f)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
             ) {
-                Icon(
-                    card.icon,
-                    contentDescription = card.title,
-                    tint = card.color,
-                    modifier = Modifier.size(24.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(card.color.copy(alpha = if (isDark) 0.22f else 0.12f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        card.icon,
+                        contentDescription = card.title,
+                        tint = if (isDark) card.color.copy(alpha = 0.95f) else card.color,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                if (!badgeText.isNullOrBlank()) {
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = card.color.copy(alpha = if (isDark) 0.25f else 0.12f)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 3.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isDark) card.color.copy(alpha = 0.95f) else card.color,
+                            maxLines = 1
+                        )
+                    }
+                }
             }
             Column {
                 Text(
                     card.title,
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     card.subtitle,
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

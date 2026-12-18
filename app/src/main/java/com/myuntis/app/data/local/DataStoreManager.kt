@@ -12,6 +12,7 @@ import com.myuntis.app.data.notifications.NotifType
 import com.myuntis.app.data.notifications.NotificationSettings
 import com.myuntis.app.domain.model.CustomNote
 import com.myuntis.app.domain.model.GradeSubjectSort
+import com.myuntis.app.domain.model.PersonalizationSettings
 import com.myuntis.app.domain.model.SavedAccount
 import com.myuntis.app.domain.model.TimegridHourCalculator
 import com.myuntis.app.domain.model.TimegridSlot
@@ -80,6 +81,9 @@ class DataStoreManager @Inject constructor(
         private val KEY_NOTIF_INTERVAL_MINUTES = intPreferencesKey("notif_check_interval_minutes")
         private val KEY_NOTIF_STATUS = stringPreferencesKey("notif_status")
         private val KEY_GRADE_SUBJECT_SORT = stringPreferencesKey("grade_subject_sort")
+        private val KEY_WEATHER_THEME_ENABLED = booleanPreferencesKey("personalization_weather_enabled")
+        private val KEY_SEASON_THEME_ENABLED = booleanPreferencesKey("personalization_season_enabled")
+        private val KEY_DASHBOARD_TILE_ORDER = stringPreferencesKey("dashboard_tile_order_v1")
     }
 
     private fun notifKey(type: NotifType) = booleanPreferencesKey("notif_${type.key}")
@@ -115,6 +119,9 @@ class DataStoreManager @Inject constructor(
 
     private fun customNotesKey(accId: String) =
         stringPreferencesKey("custom_notes_$accId")
+
+    private fun accountCapabilitiesKey(accId: String) =
+        stringPreferencesKey("account_capabilities_$accId")
 
     // ----- READ OPERATIONS (Flow) -----
 
@@ -353,6 +360,19 @@ class DataStoreManager @Inject constructor(
         }
     }
 
+    suspend fun updatePassword(newPassword: String) {
+        dataStore.edit { prefs ->
+            prefs[KEY_PASSWORD] = newPassword
+            val accId = resolveAccountId(prefs)
+            if (accId != null) {
+                val list = parseAccounts(prefs[KEY_ACCOUNTS]).map { acc ->
+                    if (acc.id == accId) acc.copy(password = newPassword) else acc
+                }
+                prefs[KEY_ACCOUNTS] = Gson().toJson(list)
+            }
+        }
+    }
+
     suspend fun saveBearerToken(token: String) {
         dataStore.edit { it[KEY_BEARER_TOKEN] = token }
     }
@@ -367,6 +387,7 @@ class DataStoreManager @Inject constructor(
     ) {
         dataStore.edit { preferences ->
             preferences[KEY_SESSION_ID] = sessionId
+            preferences.remove(KEY_BEARER_TOKEN)
             preferences[KEY_PERSON_ID] = personId
             preferences[KEY_PERSON_TYPE] = personType
             preferences[KEY_KLASSE_ID] = klasseId
@@ -682,6 +703,74 @@ class DataStoreManager @Inject constructor(
 
     suspend fun setGradeSubjectSort(sort: GradeSubjectSort) {
         dataStore.edit { it[KEY_GRADE_SUBJECT_SORT] = sort.key }
+    }
+
+    // ── Account capabilities (per account) ───────────────────────
+    suspend fun getAccountCapabilitiesRaw(accountId: String): String? = try {
+        dataStore.data.first()[accountCapabilitiesKey(accountId)]
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun saveAccountCapabilitiesRaw(accountId: String, json: String) {
+        dataStore.edit { it[accountCapabilitiesKey(accountId)] = json }
+    }
+
+    // ── Personalization (all disabled / default order initially) ──
+    val personalizationSettings: Flow<PersonalizationSettings> = dataStore.data
+        .catch { if (it is IOException) emit(emptyPreferences()) else throw it }
+        .map { prefs ->
+            val order = (prefs[KEY_DASHBOARD_TILE_ORDER] ?: "")
+                .split(",")
+                .map { it.trim() }
+                .filter { it.isNotBlank() }
+                .distinct()
+            PersonalizationSettings(
+                weatherEnabled = prefs[KEY_WEATHER_THEME_ENABLED] ?: false,
+                seasonEnabled = prefs[KEY_SEASON_THEME_ENABLED] ?: false,
+                dashboardTileOrder = order
+            )
+        }
+
+    suspend fun setWeatherThemeEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_WEATHER_THEME_ENABLED] = enabled }
+    }
+
+    suspend fun setSeasonThemeEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_SEASON_THEME_ENABLED] = enabled }
+    }
+
+    suspend fun setDashboardTileOrder(order: List<String>) {
+        dataStore.edit { prefs ->
+            val cleaned = order.map { it.trim() }.filter { it.isNotBlank() }.distinct()
+            if (cleaned.isEmpty()) prefs.remove(KEY_DASHBOARD_TILE_ORDER)
+            else prefs[KEY_DASHBOARD_TILE_ORDER] = cleaned.joinToString(",")
+        }
+    }
+
+    suspend fun updateAccountSchoolAddress(accountId: String, address: String) {
+        if (address.isBlank()) return
+        dataStore.edit { prefs ->
+            val list = parseAccounts(prefs[KEY_ACCOUNTS]).map { acc ->
+                if (acc.id == accountId && acc.safeSchoolAddress.isBlank()) {
+                    acc.copy(schoolAddress = address)
+                } else acc
+            }
+            prefs[KEY_ACCOUNTS] = Gson().toJson(list)
+        }
+    }
+
+    private fun schoolWeatherCacheKey(schoolKey: String) =
+        stringPreferencesKey("school_weather_cache_$schoolKey")
+
+    suspend fun loadSchoolWeatherCacheRaw(schoolKey: String): String? = try {
+        dataStore.data.first()[schoolWeatherCacheKey(schoolKey)]
+    } catch (_: Exception) {
+        null
+    }
+
+    suspend fun saveSchoolWeatherCacheRaw(schoolKey: String, json: String) {
+        dataStore.edit { it[schoolWeatherCacheKey(schoolKey)] = json }
     }
 }
 

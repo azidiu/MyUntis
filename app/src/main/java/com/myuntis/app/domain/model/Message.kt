@@ -75,6 +75,36 @@ data class MessageReply(
     val body: String
 )
 
+enum class MessageFolder(val label: String) {
+    INBOX("Eingang"),
+    SENT("Gesendet"),
+    DRAFTS("Entwürfe")
+}
+
+data class MessageRecipientPerson(
+    val userId: Int,
+    val displayName: String,
+    val tags: List<String> = emptyList(),
+    val sectionType: String = ""
+)
+
+data class MessageRecipientSection(
+    val type: String,
+    val label: String,
+    val persons: List<MessageRecipientPerson>
+)
+
+data class MessagePermissions(
+    val recipientOptions: List<String> = listOf("TEACHER"),
+    val maxFileSize: Long = 7_000_000L,
+    val maxFileCount: Int = 5
+)
+
+data class MessageReplyForm(
+    val subject: String,
+    val recipientDisplayName: String
+)
+
 data class Message(
     val id: Int,
     val subject: String,
@@ -89,5 +119,15 @@ data class Message(
     val requiresConfirmation: Boolean = false,
     val isDetailLoaded: Boolean = false,
     val attachments: List<MessageAttachment> = emptyList(),
-    val replyHistory: List<MessageReply> = emptyList()
+    val replyHistory: List<MessageReply> = emptyList(),
+    val allowDeletion: Boolean = false,
+    val isReplyAllowed: Boolean = false,
+    val isRevoked: Boolean = false,
+    val recipientsSummary: String = "",
+    val recipientPersonIds: List<Int> = emptyList(),
+    val confirmationConfirmedCount: Int? = null,
+    val confirmationTotalCount: Int? = null,
+    val confirmationDate: String? = null,
+    val allowSendRequestConfirmation: Boolean = false,
+    val folder: MessageFolder = MessageFolder.INBOX
 )

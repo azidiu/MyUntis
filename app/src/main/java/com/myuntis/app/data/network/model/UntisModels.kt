@@ -182,11 +182,25 @@ data class ApiExcuse(
     @SerializedName("excuseStatus") val excuseStatus: ApiRef? = null
 )
 
-// ----- MESSAGES (REST v1) -----
+// ----- MESSAGES (REST v1/v2) -----
 
 data class ApiMessagesResponse(
     @SerializedName("incomingMessages") val incomingMessages: List<ApiMessageItem>? = emptyList(),
-    @SerializedName("readConfirmationMessages") val readConfirmationMessages: List<ApiMessageItem>? = emptyList()
+    @SerializedName("readConfirmationMessages") val readConfirmationMessages: List<ApiMessageItem>? = emptyList(),
+    @SerializedName("sentMessages") val sentMessages: List<ApiMessageItem>? = null,
+    @SerializedName("draftMessages") val draftMessages: List<ApiMessageItem>? = null,
+    @SerializedName("messages") val messages: List<ApiMessageItem>? = null
+)
+
+data class ApiMessageRecipientGroup(
+    @SerializedName("id") val id: Int? = null,
+    @SerializedName("displayName") val displayName: String? = null,
+    @SerializedName("name") val name: String? = null
+)
+
+data class ApiMessageConfirmationStatus(
+    @SerializedName("confirmedRequestCount") val confirmedRequestCount: Int? = null,
+    @SerializedName("totalRequestCount") val totalRequestCount: Int? = null
 )
 
 data class ApiMessageItem(
@@ -194,6 +208,7 @@ data class ApiMessageItem(
     @SerializedName("subject") val subject: String? = null,
     @SerializedName("contentPreview") val contentPreview: String? = null,
     @SerializedName("content") val content: String? = null,
+    @SerializedName("body") val body: String? = null,
     @SerializedName("bodyContent") val bodyContent: String? = null,
     @SerializedName("sender") val sender: ApiMessageSender? = null,
     @SerializedName("sentDateTime") val sentDateTime: String? = null,
@@ -203,11 +218,15 @@ data class ApiMessageItem(
     @SerializedName("isRead") val isRead: Boolean? = null,
     @SerializedName("isReply") val isReply: Boolean = false,
     @SerializedName("isReplyAllowed") val isReplyAllowed: Boolean = false,
+    @SerializedName("isRevoked") val isRevoked: Boolean? = null,
+    @SerializedName("recipientPersons") val recipientPersons: List<ApiMessageSender>? = null,
+    @SerializedName("recipientGroups") val recipientGroups: List<ApiMessageRecipientGroup>? = null,
     @SerializedName("attachments") val attachments: List<ApiMessageAttachment>? = null,
     @SerializedName("storageAttachments") val storageAttachments: List<ApiMessageAttachment>? = null,
     @SerializedName("blobAttachment") val blobAttachment: ApiMessageAttachment? = null,
     @SerializedName("replyHistory") val replyHistory: List<ApiMessageReply>? = null,
-    @SerializedName("requestConfirmation") val requestConfirmation: ApiMessageConfirmation? = null
+    @SerializedName("requestConfirmation") val requestConfirmation: ApiMessageConfirmation? = null,
+    @SerializedName("requestConfirmationStatus") val requestConfirmationStatus: ApiMessageConfirmationStatus? = null
 )
 
 data class ApiMessageSender(
@@ -246,7 +265,9 @@ data class ApiMessageReply(
 
 data class ApiMessageConfirmation(
     @SerializedName("confirmedDateTime") val confirmedDateTime: String? = null,
-    @SerializedName("isConfirmationRequested") val isConfirmationRequested: Boolean? = null
+    @SerializedName("confirmationDate") val confirmationDate: String? = null,
+    @SerializedName("isConfirmationRequested") val isConfirmationRequested: Boolean? = null,
+    @SerializedName("allowSendRequestConfirmation") val allowSendRequestConfirmation: Boolean? = null
 )
 
 data class ApiAttachmentStorageHeader(
@@ -257,6 +278,42 @@ data class ApiAttachmentStorageHeader(
 data class ApiAttachmentStorageUrlResponse(
     @SerializedName("additionalHeaders") val additionalHeaders: List<ApiAttachmentStorageHeader>? = null,
     @SerializedName("downloadUrl") val downloadUrl: String? = null
+)
+
+data class ApiRecipientSection(
+    @SerializedName("type") val type: String? = null,
+    @SerializedName("persons") val persons: List<ApiRecipientPerson>? = null
+)
+
+data class ApiRecipientPerson(
+    @SerializedName("userId") val userId: Int? = null,
+    @SerializedName("id") val id: Int? = null,
+    @SerializedName("displayName") val displayName: String? = null,
+    @SerializedName("tags") val tags: List<String>? = null
+)
+
+data class ApiMessagePermissionsResponse(
+    @SerializedName("recipientOptions") val recipientOptions: List<String>? = null,
+    @SerializedName("maxFileSize") val maxFileSize: Long? = null,
+    @SerializedName("maxFileCount") val maxFileCount: Int? = null
+)
+
+data class ApiReplyFormResponse(
+    @SerializedName("subject") val subject: String? = null,
+    @SerializedName("recipient") val recipient: ApiReplyFormRecipient? = null
+)
+
+data class ApiReplyFormRecipient(
+    @SerializedName("displayName") val displayName: String? = null
+)
+
+// ----- HOLIDAYS (JSON-RPC) -----
+
+data class ApiHoliday(
+    @SerializedName("name") val name: String? = null,
+    @SerializedName("longName") val longName: String? = null,
+    @SerializedName("startDate") val startDate: Int = 0,
+    @SerializedName("endDate") val endDate: Int = 0
 )
 
 // ----- TIMEGRID -----

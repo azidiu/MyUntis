@@ -12,7 +12,43 @@ data class Absence(
     val reason: String = "",
     val detail: String = "",       // extra text / Bemerkung
     val isExcused: Boolean,
-    val teacherName: String = ""
+    val teacherName: String = "",
+    val endDate: LocalDate = date,
+    val reasonId: Int = 0,
+    val future: Boolean = false,
+    val excuseNote: String = "",
+    val absenceType: String = "",
+    val lessonHours: Double? = null
+)
+
+data class AbsenceReasonOption(
+    val id: Int,
+    val name: String
+)
+
+data class AbsenceMeta(
+    val reasons: List<AbsenceReasonOption>,
+    val defaultReasonId: Int?,
+    val defaultDate: LocalDate?,
+    val defaultStartTime: LocalTime?,
+    val defaultEndTime: LocalTime?
+)
+
+data class AbsenceDetail(
+    val id: Int,
+    val canEdit: Boolean,
+    val startDate: LocalDate,
+    val endDate: LocalDate,
+    val startTime: LocalTime,
+    val endTime: LocalTime,
+    val text: String,
+    val reasonId: Int?
+)
+
+data class AbsencePageResult(
+    val absences: List<Absence>,
+    val reasons: List<AbsenceReasonOption>,
+    val showCreateAbsence: Boolean
 )
 
 data class AbsenceStatistics(

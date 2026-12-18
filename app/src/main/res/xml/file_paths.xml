@@ -2,4 +2,5 @@
 <paths>
     <cache-path name="board" path="board/" />
     <cache-path name="messages" path="messages/" />
+    <cache-path name="excuses" path="excuses/" />
 </paths>

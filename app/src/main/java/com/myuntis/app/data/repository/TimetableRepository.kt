@@ -1,11 +1,14 @@
 package com.myuntis.app.data.repository
 
 import com.google.gson.Gson
+import com.google.gson.JsonElement
+import com.google.gson.JsonObject
 import com.google.gson.reflect.TypeToken
 import com.myuntis.app.data.local.DataStoreManager
 import com.myuntis.app.data.network.NetworkResult
 import com.myuntis.app.data.network.UntisApiHelper
 import com.myuntis.app.data.network.UntisApiService
+import com.myuntis.app.data.network.mapper.toHolidays
 import com.myuntis.app.data.network.mapper.toLessons
 import com.myuntis.app.data.network.mapper.toTimegridSlots
 import com.myuntis.app.data.network.model.CalendarEntryDetail
@@ -97,6 +100,169 @@ class TimetableRepository @Inject constructor(
         } catch (_: Exception) {
             cached
         }
+    }
+
+    /** Fetches school holidays via JSON-RPC getHolidays. */
+    suspend fun getHolidays(): NetworkResult<List<Holiday>> {
+        return try {
+            sessionManager.withRetry {
+                val creds = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val url = UntisApiHelper.buildJsonRpcUrl(creds.server, creds.school)
+                val resp = apiService.getHolidays(
+                    url = url,
+                    sessionCookie = sessionId.toSessionCookie(),
+                    request = UntisApiHelper.buildGetHolidaysRequest()
+                )
+                if (resp.code() == 401 || resp.code() == 403 || resp.body()?.error?.code == -8520) {
+                    throw SessionExpiredException()
+                }
+                val list = resp.body()?.result?.toHolidays().orEmpty()
+                NetworkResult.Success(list)
+            }
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Ferien konnten nicht geladen werden")
+        }
+    }
+
+    /** Loads selectable classes/teachers/rooms for viewing foreign timetables. */
+    suspend fun getTimetableFilterOptions(
+        resourceType: TimetableResourceType,
+        referenceDate: LocalDate = LocalDate.now()
+    ): NetworkResult<List<TimetableResourceOption>> {
+        return try {
+            sessionManager.withRetry {
+                val creds = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val fullCookie = UntisApiHelper.buildSchoolAndSessionCookie(sessionId, creds.school)
+                val monday = referenceDate.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
+                val url = UntisApiHelper.buildTimetableFilterForTypeUrl(
+                    server = creds.server,
+                    resourceType = resourceType.apiValue,
+                    timetableType = "STANDARD",
+                    startDate = monday,
+                    endDate = monday.plusDays(5)
+                )
+                val bearer = refreshBearer(creds.server, fullCookie)
+                    ?: refreshBearer(creds.server, cookie)
+
+                var resp = if (bearer != null) {
+                    runCatching { apiService.getJsonObjectWithAuth(url, "Bearer $bearer", fullCookie) }.getOrNull()
+                        ?.takeIf { it.isSuccessful && it.body() != null }
+                        ?: runCatching { apiService.getJsonObjectBearer(url, "Bearer $bearer") }.getOrNull()
+                } else null
+
+                if (resp == null || (!resp.isSuccessful && resp.code() !in listOf(401, 403, 404))) {
+                    resp = runCatching { apiService.getJsonObjectCookie(url, fullCookie) }.getOrNull() ?: resp
+                }
+
+                val code = resp?.code() ?: 0
+                if (code == 401 || code == 403 || code == 404) {
+                    if (bearer != null) {
+                        return@withRetry NetworkResult.Error(
+                            message = "Auswahl für ${resourceType.label} ist nicht freigegeben.",
+                            code = code,
+                            isFeatureUnsupported = true
+                        )
+                    }
+                    if (code == 401 || code == 403) throw SessionExpiredException("HTTP $code")
+                    return@withRetry NetworkResult.Error("HTTP $code", code = code, isFeatureUnsupported = true)
+                }
+                if (resp == null || !resp.isSuccessful) {
+                    return@withRetry NetworkResult.Error("HTTP $code", code = code.takeIf { it > 0 })
+                }
+                val root = resp.body() ?: return@withRetry NetworkResult.Success(emptyList())
+                val found = extractResourceOptions(root, resourceType)
+                NetworkResult.Success(found)
+            }
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Liste konnte nicht geladen werden")
+        }
+    }
+
+    /** Fetches a foreign timetable (CLASS / TEACHER / ROOM) without altering own cached timetable or subjects. */
+    suspend fun getForeignLessonsForRange(
+        resourceType: TimetableResourceType,
+        resourceId: Int,
+        startDate: LocalDate,
+        endDate: LocalDate
+    ): NetworkResult<List<Lesson>> {
+        return try {
+            sessionManager.withRetry {
+                val creds = dataStore.loginCredentials.first()
+                val sessionId = dataStore.sessionId.first()
+                    ?: throw SessionExpiredException("Keine aktive Session.")
+                val cookie = sessionId.toSessionCookie()
+                val fullCookie = UntisApiHelper.buildSchoolAndSessionCookie(sessionId, creds.school)
+                val bearer = refreshBearer(creds.server, fullCookie)
+                    ?: refreshBearer(creds.server, cookie)
+                    ?: throw SessionExpiredException("Token-Fehler.")
+
+                val url = UntisApiHelper.buildTimetableEntriesUrl(
+                    server = creds.server,
+                    resourceType = resourceType.apiValue,
+                    resourceId = resourceId,
+                    timetableType = "STANDARD",
+                    startDate = startDate,
+                    endDate = endDate
+                )
+                var resp = runCatching {
+                    apiService.getTimetableRestWithAuth(url, "Bearer $bearer", fullCookie)
+                }.getOrNull()
+                if (resp == null || !resp.isSuccessful) {
+                    val bearerOnly = runCatching {
+                        apiService.getTimetableRestBearer(url, "Bearer $bearer")
+                    }.getOrNull()
+                    if (bearerOnly != null && (bearerOnly.isSuccessful || resp == null)) {
+                        resp = bearerOnly
+                    }
+                }
+                if (resp == null || (!resp.isSuccessful && resp.code() !in listOf(401, 403, 404))) {
+                    val cookieOnly = runCatching { apiService.getTimetableRest(url, fullCookie) }.getOrNull()
+                    if (cookieOnly != null && (cookieOnly.isSuccessful || resp == null)) {
+                        resp = cookieOnly
+                    }
+                }
+
+                val code = resp?.code() ?: 0
+                if (code == 401 || code == 403 || code == 404) {
+                    // Since refreshBearer succeeded above, session is valid -> target resource/type is denied or absent
+                    return@withRetry NetworkResult.Error(
+                        message = "Kein Zugriff auf diesen Stundenplan (HTTP $code).",
+                        code = code,
+                        isFeatureUnsupported = true
+                    )
+                }
+                if (resp == null || !resp.isSuccessful) {
+                    return@withRetry NetworkResult.Error(
+                        message = "HTTP $code: ${resp?.message().orEmpty()}".trimEnd(':', ' '),
+                        code = code.takeIf { it > 0 }
+                    )
+                }
+                val lessons = resp.body()?.toLessons()
+                    ?.sortedWith(compareBy({ it.date }, { it.startTime }))
+                    ?: emptyList()
+                NetworkResult.Success(lessons)
+            }
+        } catch (e: java.net.UnknownHostException) {
+            NetworkResult.Error("Server nicht erreichbar.")
+        } catch (e: Exception) {
+            NetworkResult.Error(e.localizedMessage ?: "Fehler")
+        }
+    }
+
+    internal fun extractResourceOptions(
+        root: JsonObject,
+        resourceType: TimetableResourceType = TimetableResourceType.CLASS
+    ): List<TimetableResourceOption> = parseTimetableResourceOptions(root, resourceType)
+
+    private fun JsonObject.stringField(key: String): String? {
+        val el = get(key) ?: return null
+        if (el.isJsonNull || !el.isJsonPrimitive) return null
+        return runCatching { el.asString.trim() }.getOrNull()?.takeIf { it.isNotBlank() && it != "null" }
     }
 
     // ── Public API ────────────────────────────────────────────
@@ -376,6 +542,96 @@ class TimetableRepository @Inject constructor(
             throw e
         } catch (_: Exception) {
             dataStore.bearerToken.first()
+        }
+    }
+
+    companion object {
+        internal fun parseTimetableResourceOptions(
+            root: JsonObject,
+            resourceType: TimetableResourceType = TimetableResourceType.CLASS
+        ): List<TimetableResourceOption> {
+            val map = LinkedHashMap<Int, TimetableResourceOption>()
+
+            fun JsonObject.str(key: String): String? {
+                val el = get(key) ?: return null
+                if (el.isJsonNull || !el.isJsonPrimitive) return null
+                return runCatching { el.asString.trim() }.getOrNull()?.takeIf { it.isNotBlank() && it != "null" }
+            }
+
+            fun parseSingleObject(obj: JsonObject): TimetableResourceOption? {
+                val id = obj.get("id")?.takeIf { it.isJsonPrimitive }
+                    ?.let { runCatching { it.asInt }.getOrNull() }
+                    ?: return null
+                if (id <= 0) return null
+                val shortName = obj.str("shortName")
+                val displayName = obj.str("displayName") ?: obj.str("longName")
+                val name = obj.str("name")
+                val label = displayName ?: name ?: shortName
+                if (label.isNullOrBlank()) return null
+
+                val teacherObj = obj.getAsJsonObject("headTeacher")
+                    ?: obj.getAsJsonObject("classTeacher")
+                    ?: obj.getAsJsonObject("teacher")
+                val teacherId = teacherObj?.get("userId")?.takeIf { it.isJsonPrimitive }
+                    ?.let { runCatching { it.asInt }.getOrNull() }
+                    ?: teacherObj?.get("id")?.takeIf { it.isJsonPrimitive }
+                        ?.let { runCatching { it.asInt }.getOrNull() }
+                val teacherName = teacherObj?.str("displayName")
+                    ?: teacherObj?.str("name")
+
+                return TimetableResourceOption(
+                    id = id,
+                    shortName = shortName ?: name ?: label,
+                    displayName = label,
+                    headTeacherUserId = teacherId,
+                    headTeacherName = teacherName
+                )
+            }
+
+            fun collectArray(el: JsonElement?) {
+                if (el == null || !el.isJsonArray) return
+                for (item in el.asJsonArray) {
+                    if (item.isJsonObject) {
+                        val opt = parseSingleObject(item.asJsonObject)
+                        if (opt != null) map.putIfAbsent(opt.id, opt)
+                    }
+                }
+            }
+
+            // 1) Prefer dedicated resource arrays so nested teacher/department objects are never mixed in
+            val preferredKeys = when (resourceType) {
+                TimetableResourceType.CLASS -> listOf("classes", "klassen")
+                TimetableResourceType.TEACHER -> listOf("teachers")
+                TimetableResourceType.ROOM -> listOf("rooms")
+                TimetableResourceType.MY -> listOf("students")
+            } + listOf("elements", "resources", "items")
+
+            val dataObj = root.get("data")?.takeIf { it.isJsonObject }?.asJsonObject
+            for (key in preferredKeys) {
+                collectArray(root.get(key))
+                collectArray(dataObj?.get(key))
+            }
+            if (map.isNotEmpty()) {
+                return map.values.sortedBy { it.displayName.lowercase() }
+            }
+
+            // 2) Generic walk fallback: once a node is parsed as a resource item, do NOT walk its children
+            fun walk(el: JsonElement?) {
+                if (el == null || el.isJsonNull) return
+                if (el.isJsonObject) {
+                    val obj = el.asJsonObject
+                    val parsed = parseSingleObject(obj)
+                    if (parsed != null) {
+                        map.putIfAbsent(parsed.id, parsed)
+                        return
+                    }
+                    for ((_, v) in obj.entrySet()) walk(v)
+                } else if (el.isJsonArray) {
+                    for (item in el.asJsonArray) walk(item)
+                }
+            }
+            walk(root)
+            return map.values.sortedBy { it.displayName.lowercase() }
         }
     }
 }

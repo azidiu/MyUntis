@@ -45,10 +45,25 @@ import com.myuntis.app.data.notifications.NotifType
 import com.myuntis.app.data.notifications.NotificationScheduler
 import com.myuntis.app.data.notifications.NotificationSettings
 import com.myuntis.app.data.notifications.Notifier
+import com.google.gson.JsonObject
+import com.myuntis.app.data.network.NetworkResult
+import com.myuntis.app.data.repository.AccountCapabilitiesRepository
 import com.myuntis.app.data.repository.AppUpdateRepository
 import com.myuntis.app.data.repository.AppUpdateState
 import com.myuntis.app.data.repository.AuthRepository
+import com.myuntis.app.data.repository.MensaRepository
+import com.myuntis.app.data.repository.ProfileRepository
+import com.myuntis.app.data.repository.SchoolInfoRepository
+import com.myuntis.app.data.repository.WeatherRepository
+import com.myuntis.app.data.repository.WeatherUiState
+import com.myuntis.app.domain.model.PersonalizationSettings
+import com.myuntis.app.domain.model.ProfileGeneralData
 import com.myuntis.app.domain.model.SavedAccount
+import com.myuntis.app.domain.model.SeasonThemeResolver
+import com.myuntis.app.domain.model.WeatherCondition
+import com.myuntis.app.ui.screens.dashboard.DashboardOverviewHelper
+import com.myuntis.app.ui.screens.dashboard.FeatureCard
+import com.myuntis.app.ui.screens.dashboard.buildDashboardFeatureCards
 import com.myuntis.app.ui.theme.Green40
 import com.myuntis.app.ui.theme.UpdateAlert
 import dagger.hilt.android.lifecycle.HiltViewModel
@@ -66,13 +81,28 @@ class SettingsViewModel @Inject constructor(
     private val dataStore: DataStoreManager,
     private val scheduler: NotificationScheduler,
     private val notifier: Notifier,
-    private val appUpdateRepository: AppUpdateRepository
+    private val appUpdateRepository: AppUpdateRepository,
+    private val profileRepository: ProfileRepository,
+    private val weatherRepository: WeatherRepository,
+    mensaRepository: MensaRepository,
+    schoolInfoRepository: SchoolInfoRepository,
+    capabilitiesRepository: AccountCapabilitiesRepository
 ) : ViewModel() {
 
     val appUpdateState: StateFlow<AppUpdateState> = appUpdateRepository.state
 
+    val accountSecuritySupported: StateFlow<Boolean> = capabilitiesRepository.capabilities
+        .map { it.accountSecuritySupported }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
     val isDarkMode: StateFlow<Boolean> = dataStore.isDarkMode
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
+
+    val personalizationSettings: StateFlow<PersonalizationSettings> = dataStore.personalizationSettings
+        .stateIn(viewModelScope, SharingStarted.Eagerly, PersonalizationSettings())
+
+    val weatherState: StateFlow<WeatherUiState> = weatherRepository.weatherState
 
     val knownSubjects: StateFlow<List<String>> = dataStore.knownSubjects
         .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
@@ -96,11 +126,59 @@ class SettingsViewModel @Inject constructor(
         .map { it.personType == 5 }
         .stateIn(viewModelScope, SharingStarted.Eagerly, false)
 
+    internal val availableTiles: StateFlow<List<FeatureCard>> = combine(
+        mensaRepository.supportedFlow,
+        schoolInfoRepository.supportedFlow,
+        isStudent,
+        personalizationSettings
+    ) { mensaSupported, schoolInfoSupported, student, personalization ->
+        buildDashboardFeatureCards(
+            mensaAvailable = mensaSupported,
+            schoolInfoAvailable = schoolInfoSupported,
+            boardAvailable = student,
+            customOrder = personalization.dashboardTileOrder
+        )
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.Eagerly,
+        buildDashboardFeatureCards(
+            mensaAvailable = false,
+            schoolInfoAvailable = false,
+            boardAvailable = false
+        )
+    )
+
     private val _loggedOut = MutableStateFlow(false)
     val loggedOut = _loggedOut.asStateFlow()
 
     fun toggleDarkMode() {
         viewModelScope.launch { dataStore.setDarkMode(!isDarkMode.value) }
+    }
+
+    fun setWeatherThemeEnabled(enabled: Boolean) {
+        viewModelScope.launch { dataStore.setWeatherThemeEnabled(enabled) }
+    }
+
+    fun refreshWeather() {
+        weatherRepository.refreshWeather()
+    }
+
+    fun setSeasonThemeEnabled(enabled: Boolean) {
+        viewModelScope.launch { dataStore.setSeasonThemeEnabled(enabled) }
+    }
+
+    fun moveDashboardTile(route: String, delta: Int) {
+        viewModelScope.launch {
+            val current = availableTiles.value.map { it.route }
+            val updated = DashboardOverviewHelper.moveTile(current, route, delta)
+            if (updated != current) {
+                dataStore.setDashboardTileOrder(updated)
+            }
+        }
+    }
+
+    fun resetDashboardTileOrder() {
+        viewModelScope.launch { dataStore.setDashboardTileOrder(emptyList()) }
     }
 
     fun setSubjectColor(subjectShort: String, hexColor: String) {
@@ -168,6 +246,169 @@ class SettingsViewModel @Inject constructor(
             appUpdateRepository.checkNow()
         }
     }
+
+    // ── WebUntis Account & Security (Profile, Password, 2FA) ──
+    private var rawProfileJson: JsonObject? = null
+    private val _accountSecurity = MutableStateFlow(AccountSecurityUiState())
+    val accountSecurity: StateFlow<AccountSecurityUiState> = _accountSecurity.asStateFlow()
+
+    fun openAccountSecurity() {
+        _accountSecurity.update {
+            it.copy(isOpen = true, error = null, feedback = null, pendingTotpSetup = null)
+        }
+        reloadAccountSecurity()
+    }
+
+    fun closeAccountSecurity() {
+        _accountSecurity.update {
+            it.copy(isOpen = false, error = null, feedback = null, pendingTotpSetup = null)
+        }
+    }
+
+    fun reloadAccountSecurity() {
+        viewModelScope.launch {
+            _accountSecurity.update { it.copy(isLoading = true, error = null) }
+            when (val r = profileRepository.loadAccountProfileBundle()) {
+                is NetworkResult.Success -> {
+                    rawProfileJson = r.data.rawProfileJson
+                    _accountSecurity.update {
+                        it.copy(
+                            isLoading = false,
+                            error = null,
+                            general = r.data.general,
+                            access = r.data.access,
+                            languages = r.data.languages
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _accountSecurity.update {
+                        it.copy(isLoading = false, error = r.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun saveWebUntisProfile(general: ProfileGeneralData) {
+        viewModelScope.launch {
+            _accountSecurity.update { it.copy(isSavingProfile = true, error = null, feedback = null) }
+            when (val r = profileRepository.saveProfileGeneral(general, rawProfileJson)) {
+                is NetworkResult.Success -> {
+                    _accountSecurity.update {
+                        it.copy(
+                            isSavingProfile = false,
+                            general = general,
+                            feedback = "WebUntis-Profil wurde gespeichert."
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _accountSecurity.update {
+                        it.copy(isSavingProfile = false, error = r.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun changeWebUntisPassword(oldPassword: String, newPassword: String) {
+        viewModelScope.launch {
+            _accountSecurity.update { it.copy(isChangingPassword = true, error = null, feedback = null) }
+            when (val r = profileRepository.changePassword(oldPassword, newPassword)) {
+                is NetworkResult.Success -> {
+                    _accountSecurity.update {
+                        it.copy(
+                            isChangingPassword = false,
+                            feedback = "Passwort wurde geändert und lokal aktualisiert."
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _accountSecurity.update {
+                        it.copy(isChangingPassword = false, error = r.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun startTotpSetup() {
+        viewModelScope.launch {
+            _accountSecurity.update { it.copy(isWorkingTotp = true, error = null, feedback = null) }
+            when (val r = profileRepository.createTotpSecret()) {
+                is NetworkResult.Success -> {
+                    _accountSecurity.update {
+                        it.copy(
+                            isWorkingTotp = false,
+                            pendingTotpSetup = r.data
+                        )
+                    }
+                }
+                is NetworkResult.Error -> {
+                    _accountSecurity.update {
+                        it.copy(isWorkingTotp = false, error = r.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun cancelTotpSetup() {
+        _accountSecurity.update { it.copy(pendingTotpSetup = null, error = null) }
+    }
+
+    fun enableTotp(secret: String, code: String) {
+        viewModelScope.launch {
+            _accountSecurity.update { it.copy(isWorkingTotp = true, error = null, feedback = null) }
+            when (val r = profileRepository.enableTotp(secret, code)) {
+                is NetworkResult.Success -> {
+                    _accountSecurity.update {
+                        it.copy(
+                            isWorkingTotp = false,
+                            pendingTotpSetup = null,
+                            feedback = "Zwei-Faktor-Authentifizierung wurde aktiviert."
+                        )
+                    }
+                    reloadAccountSecurity()
+                }
+                is NetworkResult.Error -> {
+                    _accountSecurity.update {
+                        it.copy(isWorkingTotp = false, error = r.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
+
+    fun disableTotp() {
+        viewModelScope.launch {
+            _accountSecurity.update { it.copy(isWorkingTotp = true, error = null, feedback = null) }
+            when (val r = profileRepository.disableTotp()) {
+                is NetworkResult.Success -> {
+                    _accountSecurity.update {
+                        it.copy(
+                            isWorkingTotp = false,
+                            pendingTotpSetup = null,
+                            feedback = "Zwei-Faktor-Authentifizierung wurde deaktiviert."
+                        )
+                    }
+                    reloadAccountSecurity()
+                }
+                is NetworkResult.Error -> {
+                    _accountSecurity.update {
+                        it.copy(isWorkingTotp = false, error = r.message)
+                    }
+                }
+                is NetworkResult.Loading -> Unit
+            }
+        }
+    }
 }
 
 // =============================================================
@@ -180,19 +421,25 @@ fun SettingsScreen(
 ) {
     val loggedOut     by viewModel.loggedOut.collectAsState()
     val isDarkMode    by viewModel.isDarkMode.collectAsState()
+    val personalization by viewModel.personalizationSettings.collectAsStateWithLifecycle()
+    val weatherState  by viewModel.weatherState.collectAsStateWithLifecycle()
+    val availableTiles by viewModel.availableTiles.collectAsStateWithLifecycle()
     val knownSubjects by viewModel.knownSubjects.collectAsState()
     val subjectColors by viewModel.subjectColors.collectAsState()
     val accounts      by viewModel.accounts.collectAsState()
     val activeId      by viewModel.activeAccountId.collectAsState()
-    val appUpdate     by viewModel.appUpdateState.collectAsStateWithLifecycle()
-    val activeAccount = accounts.firstOrNull { it.id == activeId }
-    val uriHandler    = LocalUriHandler.current
+    val appUpdate       by viewModel.appUpdateState.collectAsStateWithLifecycle()
+    val accountSecurity by viewModel.accountSecurity.collectAsStateWithLifecycle()
+    val accountSecuritySupported by viewModel.accountSecuritySupported.collectAsStateWithLifecycle()
+    val activeAccount   = accounts.firstOrNull { it.id == activeId }
+    val uriHandler      = LocalUriHandler.current
 
     LaunchedEffect(loggedOut) { if (loggedOut) onLogout() }
 
     var showLogoutDialog   by remember { mutableStateOf(false) }
     var colorPickerSubject by remember { mutableStateOf<String?>(null) }
     var subjectsExpanded   by rememberSaveable { mutableStateOf(false) }
+    var tilesExpanded      by rememberSaveable { mutableStateOf(false) }
 
     if (showLogoutDialog) {
         AlertDialog(
@@ -224,6 +471,7 @@ fun SettingsScreen(
 
     val sortedSubjects = remember(knownSubjects) { knownSubjects.sorted() }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 600.dp
 
@@ -266,9 +514,23 @@ fun SettingsScreen(
                             isDarkMode = isDarkMode,
                             onToggleDarkMode = viewModel::toggleDarkMode
                         )
+                        PersonalizationSection(
+                            settings = personalization,
+                            weatherState = weatherState,
+                            tiles = availableTiles,
+                            tilesExpanded = tilesExpanded,
+                            onToggleWeather = viewModel::setWeatherThemeEnabled,
+                            onRefreshWeather = viewModel::refreshWeather,
+                            onToggleSeason = viewModel::setSeasonThemeEnabled,
+                            onToggleTilesExpanded = { tilesExpanded = !tilesExpanded },
+                            onMoveTile = viewModel::moveDashboardTile,
+                            onResetTileOrder = viewModel::resetDashboardTileOrder
+                        )
                         AccountsSection(
                             activeAccount = activeAccount,
                             accountsCount = accounts.size,
+                            accountSecuritySupported = accountSecuritySupported,
+                            onAccountSecurity = viewModel::openAccountSecurity,
                             onSwitchAccount = viewModel::openAccountPicker,
                             onAddAccount = viewModel::addAccount
                         )
@@ -325,6 +587,21 @@ fun SettingsScreen(
                 }
 
                 item {
+                    PersonalizationSection(
+                        settings = personalization,
+                        weatherState = weatherState,
+                        tiles = availableTiles,
+                        tilesExpanded = tilesExpanded,
+                        onToggleWeather = viewModel::setWeatherThemeEnabled,
+                        onRefreshWeather = viewModel::refreshWeather,
+                        onToggleSeason = viewModel::setSeasonThemeEnabled,
+                        onToggleTilesExpanded = { tilesExpanded = !tilesExpanded },
+                        onMoveTile = viewModel::moveDashboardTile,
+                        onResetTileOrder = viewModel::resetDashboardTileOrder
+                    )
+                }
+
+                item {
                     SubjectColorsSection(
                         sortedSubjects = sortedSubjects,
                         subjectColors = subjectColors,
@@ -339,6 +616,8 @@ fun SettingsScreen(
                     AccountsSection(
                         activeAccount = activeAccount,
                         accountsCount = accounts.size,
+                        accountSecuritySupported = accountSecuritySupported,
+                        onAccountSecurity = viewModel::openAccountSecurity,
                         onSwitchAccount = viewModel::openAccountPicker,
                         onAddAccount = viewModel::addAccount
                     )
@@ -355,6 +634,21 @@ fun SettingsScreen(
                 item { Spacer(Modifier.height(24.dp)) }
             }
         }
+    }
+
+    if (accountSecurity.isOpen && accountSecuritySupported) {
+        AccountSecurityOverlay(
+            state = accountSecurity,
+            onDismiss = viewModel::closeAccountSecurity,
+            onReload = viewModel::reloadAccountSecurity,
+            onSaveProfile = viewModel::saveWebUntisProfile,
+            onChangePassword = viewModel::changeWebUntisPassword,
+            onStartTotpSetup = viewModel::startTotpSetup,
+            onEnableTotp = viewModel::enableTotp,
+            onCancelTotpSetup = viewModel::cancelTotpSetup,
+            onDisableTotp = viewModel::disableTotp
+        )
+    }
     }
 }
 
@@ -531,6 +825,267 @@ private fun AppearanceSection(
 }
 
 @Composable
+private fun PersonalizationSection(
+    settings: PersonalizationSettings,
+    weatherState: WeatherUiState,
+    tiles: List<FeatureCard>,
+    tilesExpanded: Boolean,
+    onToggleWeather: (Boolean) -> Unit,
+    onRefreshWeather: () -> Unit,
+    onToggleSeason: (Boolean) -> Unit,
+    onToggleTilesExpanded: () -> Unit,
+    onMoveTile: (String, Int) -> Unit,
+    onResetTileOrder: () -> Unit
+) {
+    val activeSeason = remember { SeasonThemeResolver.resolve() }
+    val snap = weatherState.snapshot
+    val weatherIcon = when {
+        !settings.weatherEnabled || snap == null -> Icons.Outlined.WbSunny
+        snap.condition == WeatherCondition.SNOW -> Icons.Outlined.AcUnit
+        snap.condition == WeatherCondition.RAIN -> Icons.Outlined.Umbrella
+        snap.condition == WeatherCondition.STORM -> Icons.Outlined.Thunderstorm
+        snap.condition == WeatherCondition.CLEAR && !snap.isDay -> Icons.Outlined.NightsStay
+        snap.condition == WeatherCondition.CLEAR -> Icons.Outlined.WbSunny
+        else -> Icons.Outlined.Cloud
+    }
+    val weatherSubtitle = when {
+        !settings.weatherEnabled ->
+            "Aus · Passt Farben & Hintergrund ans Schulwetter an"
+        weatherState.isLoading ->
+            "Wetter für Schulstandort wird geladen..."
+        weatherState.error != null && snap == null ->
+            weatherState.error
+        snap != null -> {
+            val loc = weatherState.resolvedLocation.ifBlank { snap.locationName }
+            "${snap.condition.label} (${snap.temperatureC.roundToInt()} °C)" +
+                if (loc.isNotBlank()) " · $loc" else ""
+        }
+        else -> "Wird anhand der Schuladresse ermittelt..."
+    }
+    val seasonSubtitle = if (settings.seasonEnabled) {
+        "Aktiv: ${activeSeason.displayTitle} · ${activeSeason.subtitle}"
+    } else {
+        "Aus · Aktuell erkannt: ${activeSeason.displayTitle}"
+    }
+    val hasCustomOrder = settings.dashboardTileOrder.isNotEmpty()
+
+    Column {
+        SectionLabel("Personalisierung")
+        Card(
+            shape = RoundedCornerShape(14.dp),
+            colors = CardDefaults.cardColors(
+                containerColor = MaterialTheme.colorScheme.surfaceContainerLow
+            ),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+        ) {
+            Column {
+                ListItem(
+                    headlineContent = { Text("Wetter-Design & Hintergrund") },
+                    supportingContent = {
+                        Text(
+                            weatherSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    leadingContent = {
+                        Icon(weatherIcon, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    trailingContent = {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            if (settings.weatherEnabled) {
+                                IconButton(
+                                    onClick = onRefreshWeather,
+                                    enabled = !weatherState.isLoading,
+                                    modifier = Modifier.testTag("weather_refresh_button")
+                                ) {
+                                    if (weatherState.isLoading) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(18.dp),
+                                            strokeWidth = 2.dp
+                                        )
+                                    } else {
+                                        Icon(
+                                            Icons.Outlined.Refresh,
+                                            contentDescription = "Wetter aktualisieren",
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                }
+                            }
+                            Switch(
+                                checked = settings.weatherEnabled,
+                                onCheckedChange = onToggleWeather,
+                                modifier = Modifier.testTag("weather_theme_switch")
+                            )
+                        }
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+
+                ListItem(
+                    headlineContent = { Text("Jahreszeit- & Festtags-Design") },
+                    supportingContent = {
+                        Text(
+                            seasonSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    leadingContent = {
+                        Icon(Icons.Outlined.Celebration, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = settings.seasonEnabled,
+                            onCheckedChange = onToggleSeason,
+                            modifier = Modifier.testTag("season_theme_switch")
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+
+                ListItem(
+                    headlineContent = { Text("Startseite-Kacheln anordnen") },
+                    supportingContent = {
+                        Text(
+                            if (hasCustomOrder) {
+                                "Eigene Reihenfolge (${tiles.size} Kacheln) · Tippen zum Anpassen"
+                            } else {
+                                "Standardreihenfolge (${tiles.size} Kacheln) · Tippen zum Anpassen"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    leadingContent = {
+                        Icon(Icons.Outlined.ViewModule, contentDescription = null, tint = MaterialTheme.colorScheme.primary)
+                    },
+                    trailingContent = {
+                        Icon(
+                            if (tilesExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = if (tilesExpanded) "Schließen" else "Öffnen",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                    modifier = Modifier
+                        .testTag("dashboard_tile_order_header")
+                        .clickable(onClick = onToggleTilesExpanded)
+                )
+            }
+        }
+
+        AnimatedVisibility(visible = tilesExpanded && tiles.isNotEmpty()) {
+            Card(
+                modifier = Modifier.padding(top = 6.dp),
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow.copy(alpha = 0.7f)
+                ),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+            ) {
+                Column {
+                    tiles.forEachIndexed { index, card ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp)
+                                .testTag("tile_order_row_${card.route}"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(card.color.copy(alpha = 0.14f)),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    card.icon,
+                                    contentDescription = null,
+                                    tint = card.color,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "${index + 1}. ${card.title}",
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                            IconButton(
+                                onClick = { onMoveTile(card.route, -1) },
+                                enabled = index > 0,
+                                modifier = Modifier.testTag("tile_move_up_${card.route}")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.KeyboardArrowUp,
+                                    contentDescription = "${card.title} nach oben"
+                                )
+                            }
+                            IconButton(
+                                onClick = { onMoveTile(card.route, 1) },
+                                enabled = index < tiles.lastIndex,
+                                modifier = Modifier.testTag("tile_move_down_${card.route}")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.KeyboardArrowDown,
+                                    contentDescription = "${card.title} nach unten"
+                                )
+                            }
+                        }
+                        if (index < tiles.lastIndex) {
+                            HorizontalDivider(
+                                modifier = Modifier.padding(start = 58.dp),
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)
+                            )
+                        }
+                    }
+
+                    if (hasCustomOrder) {
+                        HorizontalDivider(
+                            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp),
+                            horizontalArrangement = Arrangement.End
+                        ) {
+                            TextButton(
+                                onClick = onResetTileOrder,
+                                modifier = Modifier.testTag("tile_order_reset")
+                            ) {
+                                Icon(
+                                    Icons.Outlined.RestartAlt,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text("Standardreihenfolge wiederherstellen")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
 private fun SubjectColorsSection(
     sortedSubjects: List<String>,
     subjectColors: Map<String, String>,
@@ -637,13 +1192,12 @@ private fun SubjectColorsSection(
                                 ) {
                                     if (hexColor != null) {
                                         IconButton(
-                                            onClick = { onResetColor(subject) },
-                                            modifier = Modifier.size(32.dp)
+                                            onClick = { onResetColor(subject) }
                                         ) {
                                             Icon(
                                                 Icons.Outlined.RestartAlt,
                                                 contentDescription = "Zurücksetzen",
-                                                modifier = Modifier.size(16.dp),
+                                                modifier = Modifier.size(18.dp),
                                                 tint = MaterialTheme.colorScheme.error.copy(alpha = 0.75f)
                                             )
                                         }
@@ -678,6 +1232,8 @@ private fun SubjectColorsSection(
 private fun AccountsSection(
     activeAccount: SavedAccount?,
     accountsCount: Int,
+    accountSecuritySupported: Boolean,
+    onAccountSecurity: () -> Unit,
     onSwitchAccount: () -> Unit,
     onAddAccount: () -> Unit
 ) {
@@ -705,6 +1261,24 @@ private fun AccountsSection(
                         },
                         leadingContent = { Icon(Icons.Outlined.Person, null) },
                         colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                    )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(start = 56.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                    )
+                }
+                if (accountSecuritySupported) {
+                    ListItem(
+                        headlineContent = { Text("WebUntis-Konto & Sicherheit") },
+                        supportingContent = {
+                            Text("Profil, Sprache, Passwort & 2FA verwalten", style = MaterialTheme.typography.bodySmall)
+                        },
+                        leadingContent = { Icon(Icons.Outlined.ManageAccounts, null) },
+                        trailingContent = { Icon(Icons.Outlined.ChevronRight, null) },
+                        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
+                        modifier = Modifier
+                            .testTag("account_security_item")
+                            .clickable(onClick = onAccountSecurity)
                     )
                     HorizontalDivider(
                         modifier = Modifier.padding(start = 56.dp),

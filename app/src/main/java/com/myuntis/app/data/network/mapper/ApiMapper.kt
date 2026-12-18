@@ -216,21 +216,28 @@ fun ApiAbsence.toAbsence(): Absence {
     )
 }
 
-fun ApiMessagesResponse.toMessages(): List<Message> {
+fun ApiMessagesResponse.toMessages(
+    folder: MessageFolder = MessageFolder.INBOX
+): List<Message> {
     val confirmationList = readConfirmationMessages.orEmpty().map {
-        it.toMessage(requiresConfirmation = true, isDetailLoaded = false)
+        it.toMessage(requiresConfirmation = true, isDetailLoaded = false, folder = folder)
     }
-    val incomingList = incomingMessages.orEmpty().map {
-        it.toMessage(requiresConfirmation = false, isDetailLoaded = false)
+    val primaryList = when (folder) {
+        MessageFolder.INBOX -> (incomingMessages.orEmpty() + messages.orEmpty())
+        MessageFolder.SENT -> (sentMessages.orEmpty() + messages.orEmpty() + incomingMessages.orEmpty())
+        MessageFolder.DRAFTS -> (draftMessages.orEmpty() + messages.orEmpty() + incomingMessages.orEmpty())
+    }.map {
+        it.toMessage(requiresConfirmation = false, isDetailLoaded = false, folder = folder)
     }
-    return (confirmationList + incomingList)
+    return (confirmationList + primaryList)
         .distinctBy { it.id }
         .sortedByDescending { it.sentDateTime }
 }
 
 fun ApiMessageItem.toMessage(
     requiresConfirmation: Boolean = false,
-    isDetailLoaded: Boolean = false
+    isDetailLoaded: Boolean = false,
+    folder: MessageFolder = MessageFolder.INBOX
 ): Message {
     val dateTime = runCatching {
         sentDateTime.clean()?.let { LocalDateTime.parse(it, DateTimeFormatter.ISO_DATE_TIME) }
@@ -298,28 +305,51 @@ fun ApiMessageItem.toMessage(
     }
 
     val fullBody = content?.trim()?.takeIf { it.lowercase() != "null" }
+        ?: body?.trim()?.takeIf { it.lowercase() != "null" }
         ?: bodyContent?.trim()?.takeIf { it.lowercase() != "null" }
         ?: ""
 
     val previewText = contentPreview?.trim()?.takeIf { it.lowercase() != "null" }
-        ?: fullBody.lineSequence().firstOrNull { it.isNotBlank() }?.take(140)
-        ?: ""
+        ?: fullBody.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(140)
+
+    val personNames = recipientPersons.orEmpty().mapNotNull { it.displayName.clean() }
+    val groupNames = recipientGroups.orEmpty().mapNotNull { it.displayName.clean() ?: it.name.clean() }
+    val recipientsText = (personNames + groupNames).distinct().joinToString(", ")
+    val recipientIds = recipientPersons.orEmpty().mapNotNull { it.userId ?: it.id }
+
+    val confirmDate = requestConfirmation?.confirmationDate.clean()
+        ?: requestConfirmation?.confirmedDateTime.clean()
+    val needsConfirm = requiresConfirmation || (
+        requestConfirmation != null &&
+            (requestConfirmation.allowSendRequestConfirmation == true ||
+                (requestConfirmation.isConfirmationRequested == true && confirmDate == null))
+        )
 
     return Message(
         id = id,
         subject = subject.clean() ?: "Ohne Betreff",
         preview = previewText,
         body = fullBody,
-        sender = sender?.displayName.clean() ?: "Schule",
+        sender = sender?.displayName.clean() ?: if (folder == MessageFolder.SENT) "Ich" else "Schule",
         senderClass = sender?.className.clean() ?: "",
         sentDateTime = dateTime,
-        isRead = isMessageRead ?: isRead ?: isDetailLoaded,
+        isRead = if (folder != MessageFolder.INBOX) true else (isMessageRead ?: isRead ?: isDetailLoaded),
         hasAttachments = hasAttachments || mappedAttachments.isNotEmpty(),
         isReply = isReply,
-        requiresConfirmation = requiresConfirmation || requestConfirmation != null,
+        requiresConfirmation = needsConfirm,
         isDetailLoaded = isDetailLoaded || fullBody.isNotBlank(),
         attachments = mappedAttachments,
-        replyHistory = mappedReplies
+        replyHistory = mappedReplies,
+        allowDeletion = allowMessageDeletion,
+        isReplyAllowed = isReplyAllowed,
+        isRevoked = isRevoked == true,
+        recipientsSummary = recipientsText,
+        recipientPersonIds = recipientIds,
+        confirmationConfirmedCount = requestConfirmationStatus?.confirmedRequestCount,
+        confirmationTotalCount = requestConfirmationStatus?.totalRequestCount,
+        confirmationDate = confirmDate,
+        allowSendRequestConfirmation = requestConfirmation?.allowSendRequestConfirmation == true,
+        folder = folder
     )
 }
 // =============================================================
@@ -424,12 +454,14 @@ fun AbsencesData.toDomainAbsences(): List<Absence> {
         Absence(
             id          = item.id,
             date        = item.startDate.untisToLocalDate(),
+            endDate     = item.endDate.untisToLocalDate(),
             startTime   = item.startTime.untisToLocalTime(),
             endTime     = item.endTime.untisToLocalTime(),
             subjectName = item.subject?.name.clean() ?: "",
             reason      = item.excuse?.text.clean()
                 ?: item.absenceReason?.name.clean()
                 ?: "",
+            reasonId    = item.absenceReason?.id ?: 0,
             isExcused   = item.isExcused,
             teacherName = item.teachers.firstOrNull()?.name.clean() ?: ""
         )
@@ -439,19 +471,39 @@ fun AbsencesData.toDomainAbsences(): List<Absence> {
 // =============================================================
 // ABSENCES STUDENTS MAPPER  (new correct endpoint)
 // =============================================================
-// Mapper for the correct absences endpoint response
 fun com.myuntis.app.data.network.model.AbsencesStudentsData.toDomainAbsences(): List<Absence> {
     return absences.map { item ->
+        val start = runCatching { item.startDate.untisToLocalDate() }.getOrElse { LocalDate.now() }
+        val end = runCatching { item.endDate.untisToLocalDate() }.getOrElse { start }
         Absence(
             id          = item.id,
-            date        = item.startDate.untisToLocalDate(),
-            startTime   = item.startTime.untisToLocalTime(),
-            endTime     = item.endTime.untisToLocalTime(),
-            subjectName = "",
-            reason      = item.reason.trim(),
+            date        = start,
+            endDate     = end,
+            startTime   = runCatching { item.startTime.untisToLocalTime() }.getOrElse { LocalTime.of(8, 0) },
+            endTime     = runCatching { item.endTime.untisToLocalTime() }.getOrElse { LocalTime.of(9, 0) },
+            subjectName = item.subject.clean() ?: "",
+            reason      = item.reasonName.clean() ?: item.reason.trim(),
             detail      = item.text.trim(),
             isExcused   = item.isExcused,
-            teacherName = ""
+            teacherName = item.teacherName.clean() ?: "",
+            reasonId    = item.reasonId ?: 0,
+            future      = item.future,
+            excuseNote  = item.excuseNote.clean() ?: "",
+            absenceType = item.absenceType.clean() ?: "",
+            lessonHours = item.hours ?: item.lessonHours
         )
     }
 }
+
+fun List<ApiHoliday>.toHolidays(): List<Holiday> =
+    mapNotNull { h ->
+        val name = h.longName.clean() ?: h.name.clean() ?: return@mapNotNull null
+        val start = runCatching { h.startDate.untisToLocalDate() }.getOrNull() ?: return@mapNotNull null
+        val end = runCatching { h.endDate.untisToLocalDate() }.getOrNull() ?: start
+        Holiday(
+            name = h.name.clean() ?: name,
+            longName = name,
+            startDate = start,
+            endDate = if (end.isBefore(start)) start else end
+        )
+    }.sortedBy { it.startDate }

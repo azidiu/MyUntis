@@ -1,5 +1,6 @@
 package com.myuntis.app.ui.screens.login
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -64,7 +65,7 @@ fun LoginScreen(
     ) {
         when {
             // Splash: deciding what to show / logging into a saved account
-            uiState.isLoading && uiState.selectedSchool == null -> {
+            uiState.isLoading && uiState.selectedSchool == null && !uiState.requiresTwoFactor -> {
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -76,6 +77,16 @@ fun LoginScreen(
                     CircularProgressIndicator(color = Color.White, modifier = Modifier.size(36.dp))
                 }
             }
+
+            uiState.requiresTwoFactor && uiState.twoFactorAccount != null -> TwoFactorAccountCard(
+                account = uiState.twoFactorAccount!!,
+                otpCode = uiState.otpCode,
+                isLoading = uiState.isLoading,
+                errorMessage = uiState.errorMessage,
+                onOtpChanged = viewModel::onOtpChanged,
+                onSubmit = viewModel::performLogin,
+                onCancel = viewModel::cancelTwoFactor
+            )
 
             uiState.showAccountPicker -> AccountPicker(
                 accounts     = uiState.accounts,
@@ -92,11 +103,28 @@ fun LoginScreen(
                 onClearSchool     = viewModel::clearSchoolSelection,
                 onUsernameChanged = viewModel::onUsernameChanged,
                 onPasswordChanged = viewModel::onPasswordChanged,
+                onOtpChanged      = viewModel::onOtpChanged,
                 onTogglePw        = viewModel::togglePasswordVisibility,
+                onForgotPassword  = viewModel::openPasswordReset,
                 onLogin           = viewModel::performLogin,
                 isLoggingIn       = uiState.isLoading,
                 canGoBack         = uiState.canGoBack,
                 onBack            = viewModel::onBackToPicker
+            )
+        }
+
+        if (uiState.showPasswordReset && uiState.selectedSchool != null) {
+            PasswordResetOverlay(
+                schoolName = uiState.selectedSchool!!.displayName,
+                username = uiState.resetUsername,
+                email = uiState.resetEmail,
+                busy = uiState.resetBusy,
+                message = uiState.resetMessage,
+                success = uiState.resetSuccess,
+                onUsernameChanged = viewModel::onResetUsernameChanged,
+                onEmailChanged = viewModel::onResetEmailChanged,
+                onSubmit = viewModel::submitPasswordReset,
+                onClose = viewModel::closePasswordReset
             )
         }
     }
@@ -110,7 +138,9 @@ private fun LoginContent(
     onClearSchool: () -> Unit,
     onUsernameChanged: (String) -> Unit,
     onPasswordChanged: (String) -> Unit,
+    onOtpChanged: (String) -> Unit,
     onTogglePw: () -> Unit,
+    onForgotPassword: () -> Unit,
     onLogin: () -> Unit,
     isLoggingIn: Boolean,
     canGoBack: Boolean,
@@ -296,6 +326,48 @@ private fun LoginContent(
                         ),
                         shape = RoundedCornerShape(12.dp)
                     )
+
+                    if (uiState.requiresTwoFactor) {
+                        OutlinedTextField(
+                            value = uiState.otpCode,
+                            onValueChange = onOtpChanged,
+                            label = { Text("2FA-Code (6-stellig)") },
+                            leadingIcon = { Icon(Icons.Outlined.Security, null) },
+                            modifier = Modifier.fillMaxWidth(),
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(
+                                keyboardType = KeyboardType.Number,
+                                imeAction = ImeAction.Done
+                            ),
+                            keyboardActions = KeyboardActions(
+                                onDone = {
+                                    focusManager.clearFocus(force = true)
+                                    keyboardController?.hide()
+                                    onLogin()
+                                }
+                            ),
+                            shape = RoundedCornerShape(12.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                focusManager.clearFocus(force = true)
+                                keyboardController?.hide()
+                                onForgotPassword()
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                "Passwort vergessen?",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
                 }
 
                 // ── Error message ─────────────────────────────
@@ -343,8 +415,11 @@ private fun LoginContent(
                             Icon(Icons.Outlined.Login, null,
                                 modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Anmelden", style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold)
+                            Text(
+                                if (uiState.requiresTwoFactor) "Mit 2FA anmelden" else "Anmelden",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
                     }
                 }
@@ -630,5 +705,294 @@ private fun AccountPicker(
             Text("Weiteres Konto hinzufügen")
         }
         Spacer(Modifier.height(24.dp))
+    }
+}
+
+@Composable
+private fun TwoFactorAccountCard(
+    account: SavedAccount,
+    otpCode: String,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onOtpChanged: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onCancel: () -> Unit
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    BackHandler {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        onCancel()
+    }
+
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(horizontal = 24.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        Card(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(24.dp),
+            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+            elevation = CardDefaults.cardElevation(8.dp)
+        ) {
+            Column(
+                modifier = Modifier.padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Security,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Column {
+                        Text(
+                            "Zwei-Faktor-Anmeldung",
+                            style = MaterialTheme.typography.titleMedium,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            account.displayName,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+
+                Text(
+                    "Gib den 6-stelligen Code aus deiner Authenticator-App ein.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = otpCode,
+                    onValueChange = onOtpChanged,
+                    label = { Text("6-stelliger Code") },
+                    leadingIcon = { Icon(Icons.Outlined.Password, null) },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Number,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onSubmit()
+                        }
+                    ),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                errorMessage?.let { msg ->
+                    Text(
+                        msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onCancel()
+                        },
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Text("Zurück")
+                    }
+                    Button(
+                        onClick = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onSubmit()
+                        },
+                        enabled = !isLoading && otpCode.length >= 6,
+                        modifier = Modifier.weight(1f).height(48.dp),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        if (isLoading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                                color = MaterialTheme.colorScheme.onPrimary
+                            )
+                        } else {
+                            Text("Bestätigen")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun PasswordResetOverlay(
+    schoolName: String,
+    username: String,
+    email: String,
+    busy: Boolean,
+    message: String?,
+    success: Boolean,
+    onUsernameChanged: (String) -> Unit,
+    onEmailChanged: (String) -> Unit,
+    onSubmit: () -> Unit,
+    onClose: () -> Unit
+) {
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun dismiss() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        onClose()
+    }
+
+    BackHandler { dismiss() }
+
+    Surface(
+        modifier = Modifier.fillMaxSize(),
+        color = MaterialTheme.colorScheme.surface
+    ) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("Passwort vergessen", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = ::dismiss) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(20.dp),
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Text(
+                    "Schule: $schoolName",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    "Gib deinen WebUntis-Benutzernamen und deine hinterlegte E-Mail-Adresse ein, um einen Link zum Zurücksetzen anzufordern.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                OutlinedTextField(
+                    value = username,
+                    onValueChange = onUsernameChanged,
+                    label = { Text("Benutzername") },
+                    leadingIcon = { Icon(Icons.Outlined.Person, null) },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                OutlinedTextField(
+                    value = email,
+                    onValueChange = onEmailChanged,
+                    label = { Text("E-Mail-Adresse") },
+                    leadingIcon = { Icon(Icons.Outlined.Email, null) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(
+                        keyboardType = KeyboardType.Email,
+                        imeAction = ImeAction.Done
+                    ),
+                    keyboardActions = KeyboardActions(
+                        onDone = {
+                            focusManager.clearFocus(force = true)
+                            keyboardController?.hide()
+                            onSubmit()
+                        }
+                    ),
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                message?.let { msg ->
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (success)
+                                MaterialTheme.colorScheme.primaryContainer
+                            else
+                                MaterialTheme.colorScheme.errorContainer
+                        ),
+                        shape = RoundedCornerShape(12.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(12.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                if (success) Icons.Outlined.CheckCircle else Icons.Outlined.Error,
+                                contentDescription = null,
+                                tint = if (success)
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                else
+                                    MaterialTheme.colorScheme.onErrorContainer
+                            )
+                            Text(
+                                msg,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = if (success)
+                                    MaterialTheme.colorScheme.onPrimaryContainer
+                                else
+                                    MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                }
+
+                Button(
+                    onClick = {
+                        focusManager.clearFocus(force = true)
+                        keyboardController?.hide()
+                        onSubmit()
+                    },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(12.dp)
+                ) {
+                    if (busy) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp,
+                            color = MaterialTheme.colorScheme.onPrimary
+                        )
+                    } else {
+                        Text("Reset-E-Mail anfordern")
+                    }
+                }
+            }
+        }
     }
 }

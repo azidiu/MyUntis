@@ -19,12 +19,14 @@ class Preloader @Inject constructor(
     private val homework: HomeworkRepository,
     private val exams: ExamRepository,
     private val classReg: ClassRegRepository,
-    private val messages: MessagesRepository
+    private val messages: MessagesRepository,
+    private val capabilities: AccountCapabilitiesRepository
 ) {
     suspend fun preload(force: Boolean) {
         sessionManager.ensureFresh()
         coroutineScope {
             val age = CacheKeys.MAX_AGE_MS
+            safeLaunch { capabilities.probeAll(force) }
             safeLaunch { cache.load(CacheKeys.TIMETABLE, CacheKeys.TIMETABLE_MAX_AGE_MS, force) { timetable.prefetchMultipleWeeks() } }
             safeLaunch { cache.load(CacheKeys.HOMEWORK, age, force) { homework.getHomework() } }
             safeLaunch { cache.load(CacheKeys.EXAMS, age, force) { exams.getExams() } }

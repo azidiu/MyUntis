@@ -79,7 +79,9 @@ class SessionManager @Inject constructor(
             NetworkResult.Error(e.message ?: "Session abgelaufen")
         }
 
-        val needsRetry = firstAttempt is NetworkResult.Error && isSessionErrorMessage(firstAttempt.message)
+        val needsRetry = firstAttempt is NetworkResult.Error &&
+            !firstAttempt.isFeatureUnsupported &&
+            (firstAttempt.isSessionExpired || isSessionErrorMessage(firstAttempt.message))
         if (!needsRetry) return firstAttempt
 
         if (!forceRefresh()) {

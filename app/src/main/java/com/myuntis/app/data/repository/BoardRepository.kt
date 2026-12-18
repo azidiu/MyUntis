@@ -176,6 +176,22 @@ class BoardRepository @Inject constructor(
         }
     }
 
+    suspend fun createReply(
+        parent: BoardPost,
+        text: String,
+        attachmentIds: List<String> = emptyList()
+    ): NetworkResult<BoardPost> = createPost(
+        PostDraft(
+            type = "INFO",
+            subject = parent.subject?.trim().orEmpty(),
+            title = BoardReplyHelper.buildReplyTitle(parent.title),
+            body = BoardReplyHelper.buildReplyBody(parent.id, text),
+            dueDate = null,
+            openEdit = false,
+            attachmentIds = attachmentIds
+        )
+    )
+
     /** Sends only the fields that really changed (others may not touch type/openEdit). */
     suspend fun updatePost(original: BoardPost, d: PostDraft): NetworkResult<BoardPost> {
         val isAuthor = original.author?.mine == true

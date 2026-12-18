@@ -18,11 +18,15 @@ object CacheKeys {
     const val TIMETABLE = "timetable"
     const val HOMEWORK  = "homework"
     const val EXAMS     = "exams"
-    const val CLASSREG  = "classreg"
-    const val ABSENCES  = "absences"
+    const val CLASSREG       = "classreg"
+    const val CLASS_SERVICES = "class_services"
+    const val PROFILE_BUNDLE = "profile_bundle"
+    const val ABSENCES       = "absences"
     const val MESSAGES  = "messages"
     const val YEARS     = "years"
+    const val HOLIDAYS  = "holidays"
     fun grades(yearId: Int?) = "grades:" + (yearId ?: "current")
+    fun timetableOptions(typeName: String) = "tt_options_$typeName"
 
     const val MAX_AGE_MS           = 10 * 60 * 1000L   // screens reuse data up to 10 min
     const val TIMETABLE_MAX_AGE_MS = 5 * 60 * 1000L

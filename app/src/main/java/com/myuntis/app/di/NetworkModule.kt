@@ -14,6 +14,7 @@ import okhttp3.logging.HttpLoggingInterceptor
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import java.util.concurrent.TimeUnit
+import javax.inject.Named
 import javax.inject.Singleton
 
 @Module
@@ -50,26 +51,40 @@ object NetworkModule {
         }
     }
 
+    private fun buildLoggingInterceptor(): HttpLoggingInterceptor =
+        HttpLoggingInterceptor().apply {
+            level = if (com.myuntis.app.BuildConfig.DEBUG)
+                HttpLoggingInterceptor.Level.HEADERS
+            else
+                HttpLoggingInterceptor.Level.NONE
+            redactHeader("Cookie")
+            redactHeader("Authorization")
+            redactHeader("X-CSRF-TOKEN")
+        }
+
     @Provides
     @Singleton
     fun provideOkHttpClient(): OkHttpClient {
-        val loggingInterceptor = HttpLoggingInterceptor().apply {
-            level = if (com.myuntis.app.BuildConfig.DEBUG)
-                HttpLoggingInterceptor.Level.HEADERS  // BODY logs too much, HEADERS enough
-            else
-                HttpLoggingInterceptor.Level.NONE
-            // FIX: Hide sensitive auth headers from logcat
-            redactHeader("Cookie")
-            redactHeader("Authorization")
-        }
-
         return OkHttpClient.Builder()
             // HTML guard MUST be first so it runs before logging
             .addInterceptor(htmlGuardInterceptor)
-            .addInterceptor(loggingInterceptor)
+            .addInterceptor(buildLoggingInterceptor())
             .connectTimeout(30, TimeUnit.SECONDS)
-            .readTimeout(30, TimeUnit.SECONDS)
-            .writeTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
+            .followRedirects(true)
+            .build()
+    }
+
+    @Provides
+    @Singleton
+    @Named("rawOkHttpClient")
+    fun provideRawOkHttpClient(): OkHttpClient {
+        return OkHttpClient.Builder()
+            .addInterceptor(buildLoggingInterceptor())
+            .connectTimeout(30, TimeUnit.SECONDS)
+            .readTimeout(60, TimeUnit.SECONDS)
+            .writeTimeout(60, TimeUnit.SECONDS)
             .followRedirects(true)
             .build()
     }

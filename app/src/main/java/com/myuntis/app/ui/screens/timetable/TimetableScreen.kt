@@ -1,5 +1,6 @@
 package com.myuntis.app.ui.screens.timetable
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.animation.*
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.*
@@ -12,6 +13,7 @@ import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.ChevronLeft
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.outlined.*
@@ -21,9 +23,13 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -46,6 +52,7 @@ import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 import java.util.Locale
 import androidx.compose.foundation.ExperimentalFoundationApi
+import kotlinx.coroutines.delay
 
 // =============================================================
 // TIMETABLE SCREEN
@@ -55,128 +62,344 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 fun TimetableScreen(viewModel: TimetableViewModel = hiltViewModel()) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Box(modifier = Modifier.fillMaxSize()) {
+        Column(modifier = Modifier.fillMaxSize()) {
 
-        // ── View-mode selector ──────────────────────────────
-        SingleChoiceSegmentedButtonRow(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 8.dp)
-        ) {
-            TimetableViewMode.entries.forEachIndexed { idx, mode ->
-                SegmentedButton(
-                    selected = uiState.viewMode == mode,
-                    onClick  = { viewModel.setViewMode(mode) },
-                    shape    = SegmentedButtonDefaults.itemShape(
-                        index = idx, count = TimetableViewMode.entries.size
-                    ),
-                    label = { Text(mode.label) }
-                )
-            }
-        }
-
-        // ── Navigation header ───────────────────────────────
-        DateNavigationHeader(
-            uiState    = uiState,
-            onPrevious = viewModel::navigatePrevious,
-            onNext     = viewModel::navigateNext,
-            onToday    = viewModel::goToToday
-        )
-
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        // ── Error banner ────────────────────────────────────
-        AnimatedVisibility(visible = uiState.errorMessage != null) {
-            uiState.errorMessage?.let { msg ->
-                Card(
+            // ── Resource switcher (Mein Plan / supported foreign plans) ──
+            if (uiState.availableResourceTypes.size > 1) {
+                Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 12.dp, vertical = 4.dp),
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.errorContainer
-                    ),
-                    shape = RoundedCornerShape(8.dp)
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 16.dp, vertical = 6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(
-                        modifier = Modifier.padding(10.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                    uiState.availableResourceTypes.forEach { resType ->
+                        val selected = uiState.resourceType == resType
+                        FilterChip(
+                            selected = selected,
+                            onClick = { viewModel.selectResourceType(resType) },
+                            modifier = Modifier.testTag("timetable_resource_${resType.name.lowercase()}"),
+                            label = {
+                                val labelText = if (selected && resType != TimetableResourceType.MY && uiState.selectedResource != null) {
+                                    "${resType.label}: ${uiState.selectedResource!!.shortName}"
+                                } else resType.label
+                                Text(labelText, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            },
+                            leadingIcon = if (selected) {
+                                { Icon(Icons.Outlined.Check, null, Modifier.size(16.dp)) }
+                            } else null
+                        )
+                    }
+                    if (uiState.isViewingForeign) {
+                        AssistChip(
+                            onClick = viewModel::openResourcePicker,
+                            label = { Text("Ändern") },
+                            leadingIcon = { Icon(Icons.Outlined.SwapHoriz, null, Modifier.size(16.dp)) }
+                        )
+                    }
+                }
+            }
+
+            // ── View-mode selector ──────────────────────────────
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 4.dp)
+            ) {
+                TimetableViewMode.entries.forEachIndexed { idx, mode ->
+                    SegmentedButton(
+                        selected = uiState.viewMode == mode,
+                        onClick  = { viewModel.setViewMode(mode) },
+                        shape    = SegmentedButtonDefaults.itemShape(
+                            index = idx, count = TimetableViewMode.entries.size
+                        ),
+                        label = { Text(mode.label) }
+                    )
+                }
+            }
+
+            // ── Navigation header ───────────────────────────────
+            DateNavigationHeader(
+                uiState    = uiState,
+                onPrevious = viewModel::navigatePrevious,
+                onNext     = viewModel::navigateNext,
+                onToday    = viewModel::goToToday
+            )
+
+            // ── Holiday banner for visible day/week/month ───────
+            AnimatedVisibility(visible = uiState.holidayForVisiblePeriod != null) {
+                uiState.holidayForVisiblePeriod?.let { holiday ->
+                    val fmt = remember { DateTimeFormatter.ofPattern("dd.MM.", Locale.GERMAN) }
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 4.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer
                     ) {
-                        Icon(
-                            Icons.Outlined.WifiOff, null,
-                            tint     = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        Text(
-                            msg,
-                            style    = MaterialTheme.typography.bodySmall,
-                            color    = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.weight(1f)
-                        )
-                        TextButton(onClick = viewModel::refresh) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                Icons.Outlined.EventAvailable,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp),
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
                             Text(
-                                "Retry",
-                                color = MaterialTheme.colorScheme.onErrorContainer,
-                                style = MaterialTheme.typography.labelSmall
+                                text = "${holiday.longName} (${holiday.startDate.format(fmt)} – ${holiday.endDate.format(fmt)})",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
                 }
             }
-        }
 
-        // ── Main content with Pull-to-Refresh ──────────────────────
-        PullToRefreshBox(
-            isRefreshing = uiState.isRefreshing,
-            onRefresh = viewModel::refresh,
-            modifier = Modifier.fillMaxSize()
-        ) {
-            // The big spinner only shows before the very first data arrives
-            if (uiState.isLoading && uiState.lessonsByDate.isEmpty()) {
-                TimetableLoadingState()
-            } else {
-                AnimatedContent(
-                    targetState    = uiState.viewMode,
-                    transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
-                    label          = "view_mode"
-                ) { mode ->
-                    when (mode) {
-                        TimetableViewMode.DAY -> SlidingPager(
-                            page      = dayPage(uiState.selectedDate),
-                            onSettled = { p -> viewModel.onDayPageSelected(dayDate(p)) }
-                        ) { p ->
-                            DayPage(uiState, dayDate(p), viewModel::openLesson)
-                        }
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        TimetableViewMode.WEEK -> SlidingPager(
-                            page      = weekPage(uiState.selectedDate),
-                            onSettled = { p -> viewModel.onWeekPageSelected(weekMonday(p)) }
-                        ) { p ->
-                            WeekGridView(uiState, weekMonday(p), viewModel::openLesson)
-                        }
-
-                        TimetableViewMode.MONTH -> SlidingPager(
-                            page      = monthPage(uiState.displayedMonth),
-                            onSettled = { p -> viewModel.onMonthPageSelected(monthOf(p)) }
-                        ) { p ->
-                            MonthView(uiState, monthOf(p)) { date ->
-                                viewModel.selectDate(date)
-                                viewModel.setViewMode(TimetableViewMode.DAY)
+            // ── Error banner ────────────────────────────────────
+            AnimatedVisibility(visible = uiState.errorMessage != null) {
+                uiState.errorMessage?.let { msg ->
+                    Card(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(10.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Outlined.WifiOff, null,
+                                tint     = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Text(
+                                msg,
+                                style    = MaterialTheme.typography.bodySmall,
+                                color    = MaterialTheme.colorScheme.onErrorContainer,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = viewModel::refresh) {
+                                Text(
+                                    "Retry",
+                                    color = MaterialTheme.colorScheme.onErrorContainer,
+                                    style = MaterialTheme.typography.labelSmall
+                                )
                             }
                         }
                     }
                 }
             }
+
+            // ── Main content with Pull-to-Refresh ──────────────────────
+            PullToRefreshBox(
+                isRefreshing = uiState.isRefreshing,
+                onRefresh = viewModel::refresh,
+                modifier = Modifier.fillMaxSize()
+            ) {
+                val showInitialSpinner = if (uiState.isViewingForeign) {
+                    uiState.isForeignLoading && uiState.activeLessonsByDate.isEmpty()
+                } else {
+                    uiState.isLoading && uiState.activeLessonsByDate.isEmpty()
+                }
+
+                if (showInitialSpinner) {
+                    TimetableLoadingState()
+                } else {
+                    AnimatedContent(
+                        targetState    = uiState.viewMode,
+                        transitionSpec = { fadeIn(tween(200)) togetherWith fadeOut(tween(200)) },
+                        label          = "view_mode"
+                    ) { mode ->
+                        when (mode) {
+                            TimetableViewMode.DAY -> SlidingPager(
+                                page      = dayPage(uiState.selectedDate),
+                                onSettled = { p -> viewModel.onDayPageSelected(dayDate(p)) }
+                            ) { p ->
+                                DayPage(uiState, dayDate(p), viewModel::openLesson)
+                            }
+
+                            TimetableViewMode.WEEK -> SlidingPager(
+                                page      = weekPage(uiState.selectedDate),
+                                onSettled = { p -> viewModel.onWeekPageSelected(weekMonday(p)) }
+                            ) { p ->
+                                WeekGridView(uiState, weekMonday(p), viewModel::openLesson)
+                            }
+
+                            TimetableViewMode.MONTH -> SlidingPager(
+                                page      = monthPage(uiState.displayedMonth),
+                                onSettled = { p -> viewModel.onMonthPageSelected(monthOf(p)) }
+                            ) { p ->
+                                MonthView(uiState, monthOf(p)) { date ->
+                                    viewModel.selectDate(date)
+                                    viewModel.setViewMode(TimetableViewMode.DAY)
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ── Lesson popup ────────────────────────────────────────────
+            uiState.selectedLesson?.let { lesson ->
+                LessonDetailSheet(
+                    lesson       = lesson,
+                    detail       = uiState.detail,
+                    customColors = uiState.subjectColors,
+                    onDismiss    = viewModel::closeLesson
+                )
+            }
         }
 
-        // ── Lesson popup ────────────────────────────────────────────
-        uiState.selectedLesson?.let { lesson ->
-            LessonDetailSheet(
-                lesson       = lesson,
-                detail       = uiState.detail,
-                customColors = uiState.subjectColors,
-                onDismiss    = viewModel::closeLesson
+        if (uiState.showResourcePicker) {
+            TimetableResourcePickerOverlay(
+                resourceType = uiState.resourceType,
+                options = uiState.resourceOptions[uiState.resourceType].orEmpty(),
+                isLoading = uiState.isLoadingResources,
+                errorMessage = uiState.resourceError,
+                onSelect = viewModel::selectResourceOption,
+                onClose = viewModel::closeResourcePicker
             )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun TimetableResourcePickerOverlay(
+    resourceType: TimetableResourceType,
+    options: List<TimetableResourceOption>,
+    isLoading: Boolean,
+    errorMessage: String?,
+    onSelect: (TimetableResourceOption) -> Unit,
+    onClose: () -> Unit
+) {
+    var search by remember { mutableStateOf("") }
+    val focusManager = LocalFocusManager.current
+    val keyboardController = LocalSoftwareKeyboardController.current
+
+    fun dismiss() {
+        focusManager.clearFocus(force = true)
+        keyboardController?.hide()
+        onClose()
+    }
+
+    BackHandler { dismiss() }
+
+    val filtered = remember(options, search) {
+        val q = search.trim().lowercase()
+        if (q.isEmpty()) options
+        else options.filter {
+            it.displayName.lowercase().contains(q) || it.shortName.lowercase().contains(q)
+        }
+    }
+
+    Surface(modifier = Modifier.fillMaxSize(), color = MaterialTheme.colorScheme.surface) {
+        Scaffold(
+            topBar = {
+                TopAppBar(
+                    title = { Text("${resourceType.label} auswählen", fontWeight = FontWeight.Bold) },
+                    navigationIcon = {
+                        IconButton(onClick = ::dismiss) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Zurück")
+                        }
+                    }
+                )
+            }
+        ) { padding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(padding)
+                    .imePadding()
+                    .padding(horizontal = 16.dp)
+            ) {
+                OutlinedTextField(
+                    value = search,
+                    onValueChange = { search = it },
+                    placeholder = { Text("Suchen…") },
+                    leadingIcon = { Icon(Icons.Outlined.Search, null) },
+                    trailingIcon = {
+                        if (search.isNotEmpty()) {
+                            IconButton(onClick = { search = "" }) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Leeren")
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    shape = RoundedCornerShape(12.dp)
+                )
+
+                when {
+                    isLoading -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        CircularProgressIndicator()
+                    }
+                    errorMessage != null -> Box(
+                        Modifier.fillMaxSize().padding(24.dp),
+                        Alignment.Center
+                    ) {
+                        Text(
+                            errorMessage,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.error,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                    filtered.isEmpty() -> Box(Modifier.fillMaxSize(), Alignment.Center) {
+                        Text(
+                            "Keine passenden Einträge gefunden",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    else -> LazyColumn(
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                        contentPadding = PaddingValues(bottom = 24.dp)
+                    ) {
+                        items(filtered, key = { it.id }) { opt ->
+                            ListItem(
+                                headlineContent = { Text(opt.displayName, fontWeight = FontWeight.Medium) },
+                                supportingContent = if (opt.shortName != opt.displayName) {
+                                    { Text(opt.shortName) }
+                                } else null,
+                                leadingContent = {
+                                    Icon(
+                                        when (resourceType) {
+                                            TimetableResourceType.CLASS -> Icons.Outlined.Groups
+                                            TimetableResourceType.TEACHER -> Icons.Outlined.Person
+                                            TimetableResourceType.ROOM -> Icons.Outlined.Room
+                                            TimetableResourceType.MY -> Icons.Outlined.CalendarMonth
+                                        },
+                                        contentDescription = null
+                                    )
+                                },
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        focusManager.clearFocus(force = true)
+                                        keyboardController?.hide()
+                                        onSelect(opt)
+                                    }
+                            )
+                        }
+                    }
+                }
+            }
         }
     }
 }
@@ -311,14 +534,23 @@ private fun SlidingPager(
 
 @Composable
 private fun DayPage(uiState: TimetableUiState, date: LocalDate, onLessonClick: (Lesson) -> Unit) {
-    val lessons = uiState.lessonsByDate[date].orEmpty()
+    val lessons = uiState.activeLessonsByDate[date].orEmpty()
     val loaded = lessons.isNotEmpty() ||
-            date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) in uiState.loadedWeeks
+            date.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY)) in uiState.activeLoadedWeeks
     if (!loaded) {
         Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
     } else {
         DayView(lessons, date, uiState.subjectColors, onLessonClick)
     }
+}
+
+internal fun weekNowIndicatorMinutesFromStart(
+    now: LocalTime,
+    gridStartMin: Int,
+    gridEndMin: Int
+): Int? {
+    val nowMin = now.hour * 60 + now.minute
+    return if (nowMin in gridStartMin..gridEndMin) nowMin - gridStartMin else null
 }
 
 // =============================================================
@@ -334,10 +566,16 @@ private fun WeekGridView(
 ) {
     val weekDates  = remember(monday) { (0L..5L).map { monday.plusDays(it) } }
     val today      = LocalDate.now()
-    val allLessons = weekDates.flatMap { uiState.lessonsByDate[it] ?: emptyList() }
+    val allLessons = weekDates.flatMap { uiState.activeLessonsByDate[it] ?: emptyList() }
+    val currentTime by produceState(initialValue = LocalTime.now()) {
+        while (true) {
+            delay(30_000L)
+            value = LocalTime.now()
+        }
+    }
 
     if (allLessons.isEmpty()) {
-        if (monday in uiState.loadedWeeks) EmptyWeekState()
+        if (monday in uiState.activeLoadedWeeks) EmptyWeekState()
         else Box(Modifier.fillMaxSize(), Alignment.Center) { CircularProgressIndicator() }
         return
     }
@@ -348,6 +586,9 @@ private fun WeekGridView(
     val gridEndMin = allLessons
         .maxOf { it.endTime.hour * 60 + it.endTime.minute }
         .let { (it + 10).coerceAtMost(22 * 60) }
+    val nowOffsetMin = remember(currentTime, gridStartMin, gridEndMin) {
+        weekNowIndicatorMinutesFromStart(currentTime, gridStartMin, gridEndMin)
+    }
 
     val timeLabels = (allLessons.map { it.startTime } + allLessons.map { it.endTime })
         .distinct().sorted()
@@ -411,7 +652,7 @@ private fun WeekGridView(
 
                 // One column per day
                 weekDates.forEach { date ->
-                    val dayLessons = uiState.lessonsByDate[date] ?: emptyList()
+                    val dayLessons = uiState.activeLessonsByDate[date] ?: emptyList()
                     val isToday = date == today
 
                     BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxHeight()) {
@@ -447,6 +688,36 @@ private fun WeekGridView(
                                     modifier     = Modifier.offset(x = xDp, y = yDp).width(wDp).height(hDp),
                                     onClick      = { onLessonClick(lesson) },     // ← popup, not day view
                                     customColors = uiState.subjectColors
+                                )
+                            }
+                        }
+
+                        if (isToday && nowOffsetMin != null) {
+                            val lineYDp = minuteHeightDp * nowOffsetMin.toFloat()
+                            val indicatorOffsetY = (lineYDp - 4.dp).coerceIn(
+                                0.dp,
+                                (availableHeight - 8.dp).coerceAtLeast(0.dp)
+                            )
+                            Canvas(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .offset(y = indicatorOffsetY)
+                                    .testTag("week_now_indicator")
+                            ) {
+                                val y = size.height / 2f
+                                val lineColor = Color(0xFFE53935)
+                                val dotRadius = 3.5.dp.toPx()
+                                drawLine(
+                                    color = lineColor,
+                                    start = Offset(0f, y),
+                                    end = Offset(size.width, y),
+                                    strokeWidth = 2.dp.toPx()
+                                )
+                                drawCircle(
+                                    color = lineColor,
+                                    radius = dotRadius,
+                                    center = Offset(dotRadius, y)
                                 )
                             }
                         }
@@ -829,7 +1100,7 @@ private fun MonthView(
                     Box(modifier = Modifier.weight(1f)) {
                         if (dayNum in 1..daysInMonth) {
                             val date    = month.atDay(dayNum)
-                            val lessons = uiState.lessonsByDate[date] ?: emptyList()
+                            val lessons = uiState.activeLessonsByDate[date] ?: emptyList()
                             MonthCell(
                                 date       = date,
                                 isToday    = date == today,

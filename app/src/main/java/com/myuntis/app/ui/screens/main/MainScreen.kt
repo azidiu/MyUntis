@@ -123,7 +123,8 @@ fun MainScreen(
         buildTabletNavItems(
             mensaAvailable = tabletFlags.mensaAvailable,
             schoolInfoAvailable = tabletFlags.schoolInfoAvailable,
-            boardAvailable = tabletFlags.boardAvailable
+            boardAvailable = tabletFlags.boardAvailable,
+            customOrder = tabletFlags.customTileOrder
         )
     }
     val tabletInnerRoutes = remember(railItems) {

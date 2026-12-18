@@ -8,6 +8,7 @@ import com.myuntis.app.data.network.UntisApiHelper
 import com.myuntis.app.data.network.UntisApiService
 import com.myuntis.app.data.network.model.SchoolResult
 import com.myuntis.app.data.repository.AuthRepository
+import com.myuntis.app.data.repository.InteractiveLoginResult
 import com.myuntis.app.domain.model.SavedAccount
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Job
@@ -26,6 +27,17 @@ data class LoginUiState(
     val username: String                  = "",
     val password: String                  = "",
     val showPassword: Boolean             = false,
+    // 2FA OTP
+    val requiresTwoFactor: Boolean        = false,
+    val otpCode: String                   = "",
+    val twoFactorAccount: SavedAccount?   = null,
+    // Password Reset overlay
+    val showPasswordReset: Boolean        = false,
+    val resetUsername: String             = "",
+    val resetEmail: String                = "",
+    val resetBusy: Boolean                = false,
+    val resetMessage: String?             = null,
+    val resetSuccess: Boolean             = false,
     // Accounts
     val accounts: List<SavedAccount>      = emptyList(),
     val showAccountPicker: Boolean        = false,
@@ -76,10 +88,10 @@ class LoginViewModel @Inject constructor(
                         authRepository.getSavedCredentials() else null
 
                     if (saved != null && saved.password.isNotBlank()) {
-                        when (authRepository.login(
+                        when (authRepository.loginInteractive(
                             saved.username, saved.password, saved.school, saved.server
                         )) {
-                            is NetworkResult.Success ->
+                            is InteractiveLoginResult.Success ->
                                 _uiState.update { it.copy(isLoading = false, isLoginSuccessful = true) }
                             else ->
                                 _uiState.update { it.copy(isLoading = false) }
@@ -92,23 +104,45 @@ class LoginViewModel @Inject constructor(
         }
     }
 
-    private suspend fun doLogin(account: SavedAccount) {
+    private suspend fun doLogin(account: SavedAccount, otp: String? = null) {
         _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-        when (val r = authRepository.login(
+        when (val r = authRepository.loginInteractive(
             username          = account.username,
             password          = account.password,
             school            = account.school,
             server            = account.server,
-            schoolDisplayName = account.schoolName
+            schoolDisplayName = account.schoolName,
+            schoolAddress     = account.safeSchoolAddress,
+            otpCode           = otp
         )) {
-            is NetworkResult.Success ->
-                _uiState.update { it.copy(isLoading = false, isLoginSuccessful = true) }
-            is NetworkResult.Error ->
+            is InteractiveLoginResult.Success ->
                 _uiState.update {
-                    it.copy(isLoading = false, showAccountPicker = true, errorMessage = r.message)
+                    it.copy(
+                        isLoading = false,
+                        isLoginSuccessful = true,
+                        requiresTwoFactor = false,
+                        twoFactorAccount = null,
+                        otpCode = ""
+                    )
                 }
-            else ->
-                _uiState.update { it.copy(isLoading = false, showAccountPicker = true) }
+            is InteractiveLoginResult.RequiresTwoFactor ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        requiresTwoFactor = true,
+                        twoFactorAccount = account,
+                        showAccountPicker = false,
+                        errorMessage = if (r.invalidToken) "Ungültiger 6-stelliger Code. Bitte erneut eingeben." else null
+                    )
+                }
+            is InteractiveLoginResult.Error ->
+                _uiState.update {
+                    it.copy(
+                        isLoading = false,
+                        showAccountPicker = !it.requiresTwoFactor,
+                        errorMessage = r.message
+                    )
+                }
         }
     }
 
@@ -121,12 +155,20 @@ class LoginViewModel @Inject constructor(
         it.copy(
             showAccountPicker = false, canGoBack = true, errorMessage = null,
             selectedSchool = null, schoolSearchQuery = "", schoolResults = emptyList(),
-            username = "", password = ""
+            username = "", password = "", requiresTwoFactor = false, otpCode = "", twoFactorAccount = null
         )
     }
 
     fun onBackToPicker() =
-        _uiState.update { it.copy(showAccountPicker = true, errorMessage = null) }
+        _uiState.update {
+            it.copy(
+                showAccountPicker = true,
+                errorMessage = null,
+                requiresTwoFactor = false,
+                otpCode = "",
+                twoFactorAccount = null
+            )
+        }
 
     fun onRemoveAccount(account: SavedAccount) {
         viewModelScope.launch {
@@ -172,7 +214,13 @@ class LoginViewModel @Inject constructor(
     }
 
     fun clearSchoolSelection() = _uiState.update {
-        it.copy(selectedSchool = null, schoolSearchQuery = "", schoolResults = emptyList())
+        it.copy(
+            selectedSchool = null,
+            schoolSearchQuery = "",
+            schoolResults = emptyList(),
+            requiresTwoFactor = false,
+            otpCode = ""
+        )
     }
 
     fun onUsernameChanged(value: String) =
@@ -181,14 +229,96 @@ class LoginViewModel @Inject constructor(
     fun onPasswordChanged(value: String) =
         _uiState.update { it.copy(password = value, errorMessage = null) }
 
+    fun onOtpChanged(value: String) {
+        val digits = value.filter { it.isDigit() }.take(8)
+        _uiState.update { it.copy(otpCode = digits, errorMessage = null) }
+    }
+
+    fun cancelTwoFactor() {
+        _uiState.update { st ->
+            st.copy(
+                requiresTwoFactor = false,
+                otpCode = "",
+                errorMessage = null,
+                showAccountPicker = st.twoFactorAccount != null,
+                twoFactorAccount = null
+            )
+        }
+    }
+
     fun togglePasswordVisibility() =
         _uiState.update { it.copy(showPassword = !it.showPassword) }
 
     fun clearError() = _uiState.update { it.copy(errorMessage = null) }
 
+    // ── Password Reset ───────────────────────────────────────
+    fun openPasswordReset() {
+        _uiState.update { st ->
+            st.copy(
+                showPasswordReset = true,
+                resetUsername = st.username.trim(),
+                resetEmail = "",
+                resetMessage = null,
+                resetSuccess = false
+            )
+        }
+    }
+
+    fun closePasswordReset() {
+        _uiState.update {
+            it.copy(showPasswordReset = false, resetBusy = false, resetMessage = null)
+        }
+    }
+
+    fun onResetUsernameChanged(value: String) =
+        _uiState.update { it.copy(resetUsername = value, resetMessage = null) }
+
+    fun onResetEmailChanged(value: String) =
+        _uiState.update { it.copy(resetEmail = value, resetMessage = null) }
+
+    fun submitPasswordReset() {
+        val s = _uiState.value
+        val school = s.selectedSchool ?: return
+        if (s.resetUsername.isBlank()) {
+            _uiState.update { it.copy(resetMessage = "Bitte Benutzername eingeben", resetSuccess = false) }
+            return
+        }
+        if (s.resetEmail.isBlank()) {
+            _uiState.update { it.copy(resetMessage = "Bitte E-Mail-Adresse eingeben", resetSuccess = false) }
+            return
+        }
+        viewModelScope.launch {
+            _uiState.update { it.copy(resetBusy = true, resetMessage = null) }
+            when (val r = authRepository.resetPassword(
+                server = school.server,
+                school = school.loginName,
+                username = s.resetUsername.trim(),
+                email = s.resetEmail.trim()
+            )) {
+                is NetworkResult.Success -> _uiState.update {
+                    it.copy(resetBusy = false, resetMessage = r.data, resetSuccess = true)
+                }
+                is NetworkResult.Error -> _uiState.update {
+                    it.copy(resetBusy = false, resetMessage = r.message, resetSuccess = false)
+                }
+                else -> _uiState.update { it.copy(resetBusy = false) }
+            }
+        }
+    }
+
     // ── Login with the form ──────────────────────────────────
     fun performLogin() {
         val s = _uiState.value
+        val twoFactorAcc = s.twoFactorAccount
+        if (s.requiresTwoFactor && twoFactorAcc != null) {
+            if (s.otpCode.length < 6) {
+                _uiState.update { it.copy(errorMessage = "Bitte 6-stelligen 2FA-Code eingeben") }
+                return
+            }
+            viewModelScope.launch { doLogin(twoFactorAcc, s.otpCode) }
+            return
+        }
+
         val school = s.selectedSchool ?: run {
             _uiState.update { it.copy(errorMessage = "Bitte wähle zuerst eine Schule aus") }
             return
@@ -201,22 +331,41 @@ class LoginViewModel @Inject constructor(
             _uiState.update { it.copy(errorMessage = "Bitte Passwort eingeben") }
             return
         }
+        if (s.requiresTwoFactor && s.otpCode.length < 6) {
+            _uiState.update { it.copy(errorMessage = "Bitte 6-stelligen 2FA-Code eingeben") }
+            return
+        }
 
         viewModelScope.launch {
             _uiState.update { it.copy(isLoading = true, errorMessage = null) }
-            when (val r = authRepository.login(
+            when (val r = authRepository.loginInteractive(
                 username          = s.username.trim(),
                 password          = s.password,
                 school            = school.loginName,
                 server            = school.server,
-                schoolDisplayName = school.displayName
+                schoolDisplayName = school.displayName,
+                schoolAddress     = school.address,
+                otpCode           = s.otpCode.takeIf { s.requiresTwoFactor && it.isNotBlank() }
             )) {
-                is NetworkResult.Success ->
-                    _uiState.update { it.copy(isLoading = false, isLoginSuccessful = true) }
-                is NetworkResult.Error ->
+                is InteractiveLoginResult.Success ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            isLoginSuccessful = true,
+                            requiresTwoFactor = false,
+                            otpCode = ""
+                        )
+                    }
+                is InteractiveLoginResult.RequiresTwoFactor ->
+                    _uiState.update {
+                        it.copy(
+                            isLoading = false,
+                            requiresTwoFactor = true,
+                            errorMessage = if (r.invalidToken) "Ungültiger Code. Bitte erneut eingeben." else null
+                        )
+                    }
+                is InteractiveLoginResult.Error ->
                     _uiState.update { it.copy(isLoading = false, errorMessage = r.message) }
-                else ->
-                    _uiState.update { it.copy(isLoading = false) }
             }
         }
     }

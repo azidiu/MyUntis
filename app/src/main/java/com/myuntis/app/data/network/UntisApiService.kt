@@ -178,6 +178,13 @@ interface UntisApiService {
         @Header("Authorization") bearerToken: String
     ): Response<RestTimetableResponse>
 
+    @GET
+    suspend fun getTimetableRestWithAuth(
+        @Url url: String,
+        @Header("Authorization") bearerToken: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<RestTimetableResponse>
+
     // Fetches a short-lived JWT Bearer token from the active session
     // Response body is a raw JWT string (not JSON-wrapped)
     @GET
@@ -415,4 +422,163 @@ interface UntisApiService {
         @Url url: String,
         @Header("Cookie") sessionCookie: String
     ): Response<CalendarEntryDetailResponse>
+
+    // ── Holidays (JSON-RPC) ───────────────────────────────────────
+    @POST
+    suspend fun getHolidays(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String,
+        @Body request: JsonRpcRequest
+    ): Response<JsonRpcResponse<List<ApiHoliday>>>
+
+    // ── Absences Meta / Detail / Times / Excuse Report ────────────
+    @GET
+    suspend fun getAbsencesMetaBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<AbsencesMetaResponse>
+
+    @GET
+    suspend fun getAbsencesMeta(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<AbsencesMetaResponse>
+
+    @GET
+    suspend fun getAbsenceDetailBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<AbsenceDetailResponse>
+
+    @GET
+    suspend fun getAbsenceDetail(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<AbsenceDetailResponse>
+
+    @GET
+    suspend fun getAbsenceTimesBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<AbsenceTimesResponse>
+
+    @GET
+    suspend fun getAbsenceTimes(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<AbsenceTimesResponse>
+
+    @GET
+    suspend fun getExcuseReportStatusBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ExcuseReportResponse>
+
+    @GET
+    suspend fun getExcuseReportStatus(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ExcuseReportResponse>
+
+    // ── Class Services (Klassendienste) ───────────────────────────
+    @GET
+    suspend fun getClassServicesBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<ClassServicesResponse>
+
+    @GET
+    suspend fun getClassServicesWithAuth(
+        @Url url: String,
+        @Header("Authorization") bearer: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ClassServicesResponse>
+
+    @GET
+    suspend fun getClassServices(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ClassServicesResponse>
+
+    // ── Messages Center Extra Actions / Recipients / Permissions ──
+    @GET
+    suspend fun getSentConfirmationStatusBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<ApiMessageConfirmationStatus>
+
+    @GET
+    suspend fun getSentConfirmationStatus(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ApiMessageConfirmationStatus>
+
+    @GET
+    suspend fun getMessageRecipientsBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<List<ApiRecipientSection>>
+
+    @GET
+    suspend fun getMessageRecipients(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<List<ApiRecipientSection>>
+
+    @GET
+    suspend fun getMessagePermissionsBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<ApiMessagePermissionsResponse>
+
+    @GET
+    suspend fun getMessagePermissions(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ApiMessagePermissionsResponse>
+
+    @POST
+    suspend fun postMessageEmptyActionBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<ResponseBody>
+
+    @POST
+    suspend fun postMessageEmptyActionCookie(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ResponseBody>
+
+    @DELETE
+    suspend fun deleteMessagesBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<ResponseBody>
+
+    @DELETE
+    suspend fun deleteMessagesCookie(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<ResponseBody>
+
+    // ── Generic JSON / Dynamic Responses (AppData, Filter, Profile) ─
+    @GET
+    suspend fun getJsonObjectBearer(
+        @Url url: String,
+        @Header("Authorization") bearer: String
+    ): Response<JsonObject>
+
+    @GET
+    suspend fun getJsonObjectWithAuth(
+        @Url url: String,
+        @Header("Authorization") bearer: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<JsonObject>
+
+    @GET
+    suspend fun getJsonObjectCookie(
+        @Url url: String,
+        @Header("Cookie") sessionCookie: String
+    ): Response<JsonObject>
 }

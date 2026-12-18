@@ -6,38 +6,35 @@ Eine moderne, inoffizielle Android-App für **WebUntis**, entwickelt mit **Kotli
 
 ---
 
-## Überblick & Features
+## Überblick & Features (v1.1.0)
 
-### Stundenplan & Startseite
-- **Personalisierte Startseite (Dashboard):** Begrüßung und Schnellzugriff auf alle Schulbereiche; in der Tablet-Ansicht zusätzlich direkte Übersichten für anstehende Aufgaben und Klassen-Termine.
-- **Tag-, Wochen- und Monatsansicht:** Flüssige Navigation zwischen Tagen/Wochen, Pull-to-Refresh, lokaler Offline-Cache sowie Unterstützung für eigene Schul-Zeitraster.
-- **Stunden-Details:** Detaillierte Informationen zu Vertretungen, Entfällen, Raumwechseln, Lehrpersonen, Hausaufgaben und Hinweisen pro Unterrichtsstunde.
-- **Individuelle Fachfarben:** Frei wählbare Farben pro Fach, getrennt nach Account und Schuljahr.
+### Startseite & Stundenplan
+- **Modernes Dashboard:** Personalisierte Begrüßung mit Live-Stundenanzeige (*aktuell / nächste Stunde*), Ferien-Countdown, Schnellaktions-Chips (*Nachricht*, *Abwesenheit*, *Notiz*, *Klassendienst*), Live-Status-Badges sowie der gewohnten 10-Kacheln-Übersicht (inklusive Aufgaben-, Prüfungs- und Schwarzes-Brett-Vorschau im Tablet-Layout).
+- **2FA-Anmeldung & Passwort vergessen:** Automatischer Formular-Login-Fallback mit 6-stelligem Authenticator-Code bei Konten mit aktiver Zwei-Faktor-Authentifizierung sowie direkter Passwort-Zurücksetzen-Dialog im Login.
+- **Eigener & fremde Stundenpläne:** Wechsel zwischen *Mein Plan*, *Klasse*, *Lehrer* und *Raum*, Tag-, Wochen- und Monatsansicht, Ferienbanner im Stundenplan, detaillierte Stundeninfos (Vertretungen, Entfälle, Raumwechsel, Hausaufgaben) und eigene Fachfarben pro Account.
 
-### Nachrichten & Anhänge
-- **Schulnachrichten:** Übersicht über Mitteilungen der Schule, Direktion und Lehrpersonen mit Volltextsuche und Filtern (*Alle*, *Ungelesen*, *Mit Anhang*).
-- **Vollständige Detailansicht:** Lesbare Formatierung mit anklickbaren Links sowie Antworten-Historie.
-- **Anhänge & PDF-Vorschau:** Direktes Öffnen und Herunterladen von WebUntis-Dateianhängen (inklusive verschlüsselter `storageAttachments` über signierte Storage-URLs) sowie In-App-Vorschau für PDFs und Bilder.
+### Nachrichten-Center
+- **Ordner & Suche:** Vollständige Unterstützung für *Eingang*, *Gesendet* und *Entwürfe* inklusive Volltextsuche und Filterung (*Alle*, *Ungelesen*, *Mit Anhang*).
+- **Schreiben, Entwürfe & Antworten:** In-App-Nachrichten-Composer mit durchsuchbarer Empfängerauswahl, Mehrfach-Dateianhängen, Entwürfe speichern/weiterbearbeiten, direktes Antworten (*Re:*) sowie Zurückziehen und Löschen von Nachrichten.
+- **Lesebestätigungen & Anhänge:** Automatisches Als-gelesen-Markieren, Senden von Lesebestätigungen, Statusübersicht bei gesendeten Nachrichten sowie direkte In-App-Vorschau und Download aller Anhangsformate (inklusive `storageAttachments`).
 
-### Schule & Organisation
-- **Noten & Schuljahre:** Notenübersicht nach Schuljahren, Fachdurchschnitte und Detailansicht einzelner Leistungsfeststellungen.
-- **Fehlstunden-Auswertung:** Berechnung real versäumter Stunden anhand des tatsächlichen Stundenplans und Zeitrasters (ohne leere Einträge ohne Fachbezug).
-- **Aufgaben:** Übersicht mit Statusfiltern (*Alle* als Standard), Such-/Sortierfunktionen, Pull-to-Refresh und lokalem Abhaken.
-- **Prüfungen & Klassenbuch:** Kompakte Darstellung vergangener und bevorstehender Prüfungen sowie Klassenbuch-Einträge.
-- **Schwarzes Brett:** Gemeinsamer Klassenbereich zum Teilen von Aufgaben, Prüfungen und Dateien inklusive Abstimmungen, Markierung abgelaufener Prüfungen und Dateivorschau.
-- **Mensa & Schulinformationen:** Speiseplan mit Gerichte-Fotos inklusive Zoom-Ansicht sowie zweistufige Kachel- und Suchansicht für wichtige Schulinformationen und Links (verfügbar für unterstützte Schulen, u. a. BBZ „Chr. J. Tschuggmall“ Brixen).
+### Noten, Abwesenheiten & Organisation
+- **Abwesenheits-Verwaltung:** Paginierte Fehlzeiten-Übersicht, Selbstmeldung zukünftiger Abwesenheiten (`showCreateAbsence`), Bearbeiten (`canEdit`) und Löschen unentschuldigter Zukunftseinträge, digitale Entschuldigung per Nachricht direkt an die Klassenlehrperson sowie Download/Vorschau von Entschuldigungs-PDFs.
+- **Noten & Analyse:** Schuljahreswechsel, Fachdurchschnitte, Einzelnoten und alphabetische oder nach Notenwert sortierbare Fach-Übersicht.
+- **Aufgaben & eigene Notizen:** Hausaufgaben-Übersicht mit Abhaken sowie eigener, lokal und pro Account getrennter Notizen-Tab mit Datum, Uhrzeit und pünktlicher Erinnerung.
+- **Klassenbuch & Klassendienste:** Klassenbucheinträge und eigener *Klassendienste*-Tab mit Hervorhebung der eigenen Dienste.
+- **Prüfungen, Schwarzes Brett, Mensa & Schulinformationen:** Prüfungskalender, Klassen-Board mit Abstimmungen und Dateiuploads, Mensaplan mit Gerichte-Fotos und automatischem Sprung zum heutigen Tag sowie Schulinformationen.
 
-### Benachrichtigungen, Updates & Komfort
-- **Hintergrund-Benachrichtigungen:** Konfigurierbare Mitteilungen für Stundenplanänderungen/Vertretungen, Aufgaben (mit einstellbarer Erinnerungszeit), Noten, Prüfungen, Schwarzes Brett und Nachrichten – inklusive frei wählbarem Prüfintervall (Standard: 30 Minuten).
-- **Automatische GitHub-Update-Prüfung:** Prüft beim App-Start automatisch über GitHub Releases und `version.json`, ob eine neuere App-Version oder ein neuer CI-Build vorliegt. Zeigt einmalig pro App-Start einen Hinweis-Dialog, markiert den Einstellungs-Tab bei verfügbaren Updates mit einem orange-roten Punkt und bietet oben in den Einstellungen eine direkte Schaltfläche zum Herunterladen der neuen Version.
-- **Multi-Account & Adaptives UI:** Wechsel zwischen mehreren Konten (Schüler- und Elternkonten), Dark Mode, Pull-to-Refresh in allen Hauptansichten sowie responsives **Tablet-Layout** mit seitlicher `NavigationRail` und mehrspaltiger Darstellung.
+### Konto, Sicherheit & Updates
+- **WebUntis-Konto & Sicherheit:** In den Einstellungen integrierte Verwaltung für E-Mail-Adresse, WebUntis-Sprache, Weiterleitungen, direkte Passwortänderung (inkl. Synchronisierung der gespeicherten Zugangsdaten) sowie Einrichten oder Deaktivieren der 2FA-Authenticator-App.
+- **Benachrichtigungen & GitHub-Updates:** Konfigurierbare Hintergrundbenachrichtigungen über WorkManager, einmaliger Update-Hinweis pro App-Start, orange-roter Update-Punkt am Einstellungs-Tab und direkter APK-Download in den Einstellungen.
 
 ---
 
 ## Technischer Stack
 
 - **Sprache:** Kotlin
-- **UI:** Jetpack Compose, Material Design 3 (Edge-to-Edge, adaptive Layouts für Smartphone & Tablet)
+- **UI:** Jetpack Compose, Material Design 3 (Edge-to-Edge, adaptive Smartphone- & Tablet-Layouts mit `NavigationRail`)
 - **Architektur:** MVVM mit Repository-Pattern und `StateFlow`
 - **Dependency Injection:** Hilt
 - **Netzwerk & Bilder:** Retrofit 2, OkHttp 4, Gson, Coil

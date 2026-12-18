@@ -22,7 +22,8 @@ import javax.inject.Inject
 data class TabletNavFlags(
     val mensaAvailable: Boolean = false,
     val schoolInfoAvailable: Boolean = false,
-    val boardAvailable: Boolean = false
+    val boardAvailable: Boolean = false,
+    val customTileOrder: List<String> = emptyList()
 )
 
 @HiltViewModel
@@ -42,12 +43,14 @@ class MainViewModel @Inject constructor(
     val tabletNavFlags: StateFlow<TabletNavFlags> = combine(
         mensaRepository.supportedFlow,
         schoolInfoRepository.supportedFlow,
-        dataStore.userProfile
-    ) { mensa, schoolInfo, profile ->
+        dataStore.userProfile,
+        dataStore.personalizationSettings
+    ) { mensa, schoolInfo, profile, personalization ->
         TabletNavFlags(
             mensaAvailable = mensa,
             schoolInfoAvailable = schoolInfo,
-            boardAvailable = profile.personType == 5
+            boardAvailable = profile.personType == 5,
+            customTileOrder = personalization.dashboardTileOrder
         )
     }.stateIn(viewModelScope, SharingStarted.Eagerly, TabletNavFlags())
 

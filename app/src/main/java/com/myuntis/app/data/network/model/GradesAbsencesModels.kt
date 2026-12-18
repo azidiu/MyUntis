@@ -103,8 +103,10 @@ data class AbsencesStudentsResponse(
 )
 
 data class AbsencesStudentsData(
-    @SerializedName("absences")       val absences: List<AbsenceStudentItem> = emptyList(),
-    @SerializedName("absenceReasons") val absenceReasons: List<AbsenceReason> = emptyList()
+    @SerializedName("showCreateAbsence") val showCreateAbsence: Boolean? = null,
+    @SerializedName("count")             val count: Int? = null,
+    @SerializedName("absences")          val absences: List<AbsenceStudentItem> = emptyList(),
+    @SerializedName("absenceReasons")    val absenceReasons: List<AbsenceReason> = emptyList()
 )
 
 data class AbsenceStudentItem(
@@ -114,8 +116,78 @@ data class AbsenceStudentItem(
     @SerializedName("startTime")    val startTime: Int,
     @SerializedName("endTime")      val endTime: Int,
     @SerializedName("reason")       val reason: String = "",
+    @SerializedName("reasonId")     val reasonId: Int? = null,
+    @SerializedName("reasonName")   val reasonName: String? = null,
+    @SerializedName("absenceType")  val absenceType: String? = null,
     @SerializedName("text")         val text: String = "",
+    @SerializedName("excuseNote")   val excuseNote: String? = null,
+    @SerializedName("teacherName")  val teacherName: String? = null,
+    @SerializedName("subject")      val subject: String? = null,
     @SerializedName("isExcused")    val isExcused: Boolean,
     @SerializedName("excuseStatus") val excuseStatus: String = "",
-    @SerializedName("studentName")  val studentName: String = ""
+    @SerializedName("studentName")  val studentName: String = "",
+    @SerializedName("future")       val future: Boolean = false,
+    @SerializedName("hours")        val hours: Double? = null,
+    @SerializedName("lessonHours")  val lessonHours: Double? = null
+)
+
+// ── Absences Meta (/api/classreg/absences/meta) ───────────────
+data class AbsencesMetaResponse(
+    @SerializedName("data") val data: AbsencesMetaData? = null
+)
+
+data class AbsencesMetaData(
+    @SerializedName("absenceReasons")       val absenceReasons: List<AbsenceReason> = emptyList(),
+    @SerializedName("defaultAbsenceReason") val defaultAbsenceReason: AbsenceReason? = null,
+    @SerializedName("defaultDate")          val defaultDate: Int? = null,
+    @SerializedName("defaultStartTime")     val defaultStartTime: Int? = null,
+    @SerializedName("defaultEndTime")       val defaultEndTime: Int? = null
+)
+
+// ── Single Absence Detail (/api/classreg/absences/student) ────
+data class AbsenceDetailResponse(
+    @SerializedName("data") val data: AbsenceDetailWrapper? = null
+)
+
+data class AbsenceDetailWrapper(
+    @SerializedName("absence") val absence: AbsenceDetailItem? = null
+)
+
+data class AbsenceDetailItem(
+    @SerializedName("id")        val id: Int = 0,
+    @SerializedName("canEdit")   val canEdit: Boolean = false,
+    @SerializedName("startDate") val startDate: Int = 0,
+    @SerializedName("endDate")   val endDate: Int = 0,
+    @SerializedName("startTime") val startTime: Int = 0,
+    @SerializedName("endTime")   val endTime: Int = 0,
+    @SerializedName("text")      val text: String? = null,
+    @SerializedName("reasonId")  val reasonId: Int? = null
+)
+
+// ── Absence Times (/api/classreg/absencetimes/student) ────────
+data class AbsenceTimesResponse(
+    @SerializedName("data") val data: AbsenceTimesData? = null
+)
+
+data class AbsenceTimesData(
+    @SerializedName("absenceTimes") val absenceTimes: List<AbsenceTimeItem> = emptyList()
+)
+
+data class AbsenceTimeItem(
+    @SerializedName("absenceId")   val absenceId: Int = 0,
+    @SerializedName("missedMins")  val missedMins: Int = 0,
+    @SerializedName("date")        val date: Int = 0,
+    @SerializedName("subjectName") val subjectName: String? = null,
+    @SerializedName("excused")     val excused: Boolean = false
+)
+
+// ── Excuse Report (/reports.do) ───────────────────────────────
+data class ExcuseReportResponse(
+    @SerializedName("data") val data: ExcuseReportData? = null
+)
+
+data class ExcuseReportData(
+    @SerializedName("finished")     val finished: Boolean = false,
+    @SerializedName("messageId")    val messageId: String? = null,
+    @SerializedName("reportParams") val reportParams: String? = null
 )

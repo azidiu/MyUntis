@@ -62,7 +62,7 @@ object AppForeground {
     @Volatile var isForeground = false
 }
 
-/** Route requested by a tapped notification; MainScreen consumes it. */
+/** Route requested by a tapped notification or Dashboard quick action; screens consume it. */
 object NavRequests {
     const val EXTRA_ROUTE = "open_route"
     private val _route = MutableStateFlow<String?>(null)
@@ -71,9 +71,27 @@ object NavRequests {
     private val _openNotesTab = MutableStateFlow(false)
     val openNotesTab: StateFlow<Boolean> = _openNotesTab
 
+    private val _openAbsencesTab = MutableStateFlow(false)
+    val openAbsencesTab: StateFlow<Boolean> = _openAbsencesTab
+
+    private val _openClassDutiesTab = MutableStateFlow(false)
+    val openClassDutiesTab: StateFlow<Boolean> = _openClassDutiesTab
+
+    private val _openComposeMessage = MutableStateFlow(false)
+    val openComposeMessage: StateFlow<Boolean> = _openComposeMessage
+
     fun request(route: String?) { _route.value = route }
     fun consume() { _route.value = null }
 
     fun requestNotesTab() { _openNotesTab.value = true }
     fun consumeNotesTab() { _openNotesTab.value = false }
+
+    fun requestAbsencesTab() { _openAbsencesTab.value = true }
+    fun consumeAbsencesTab() { _openAbsencesTab.value = false }
+
+    fun requestClassDutiesTab() { _openClassDutiesTab.value = true }
+    fun consumeClassDutiesTab() { _openClassDutiesTab.value = false }
+
+    fun requestComposeMessage() { _openComposeMessage.value = true }
+    fun consumeComposeMessage() { _openComposeMessage.value = false }
 }
