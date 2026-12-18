@@ -51,6 +51,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.myuntis.app.data.local.DataStoreManager
+import com.myuntis.app.data.notifications.DuckOverlayLayoutState
 import com.myuntis.app.data.network.NetworkResult
 import com.myuntis.app.data.network.model.BoardAttachment
 import com.myuntis.app.data.network.model.BoardPost
@@ -497,6 +498,14 @@ fun BoardScreen(
             onSave = viewModel::saveAttachment,
             onDismiss = { viewer = null }
         )
+    }
+
+    val boardFabVisible = ui.isStudent && ui.className.isNotBlank() && !showEditor && replyingTo == null
+    LaunchedEffect(boardFabVisible) {
+        DuckOverlayLayoutState.setBoardFabVisible(boardFabVisible)
+    }
+    DisposableEffect(Unit) {
+        onDispose { DuckOverlayLayoutState.setBoardFabVisible(false) }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {

@@ -56,7 +56,10 @@ enum class SeasonTheme(
 data class PersonalizationSettings(
     val weatherEnabled: Boolean = false,
     val seasonEnabled: Boolean = false,
-    val dashboardTileOrder: List<String> = emptyList()
+    val dashboardTileOrder: List<String> = emptyList(),
+    val duckEnabled: Boolean = false,
+    val duckSkinOverride: String? = null,
+    val duckFaceOverride: String? = null
 )
 
 object SeasonThemeResolver {

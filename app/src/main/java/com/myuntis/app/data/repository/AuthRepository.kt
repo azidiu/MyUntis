@@ -419,9 +419,37 @@ class AuthRepository @Inject constructor(
 
     suspend fun refreshSession(): Boolean {
         return try {
+            val activeId = dataStore.activeAccountId.first()
+            val activeAccount = if (activeId != null) {
+                dataStore.accounts.first().firstOrNull { it.id == activeId }
+            } else null
+
             val creds = dataStore.loginCredentials.first()
-            if (creds.username.isBlank()) return false
-            val result = login(creds.username, creds.password, creds.school, creds.server)
+            val result = if (activeAccount != null && activeAccount.username.isNotBlank()) {
+                if (creds.username != activeAccount.username ||
+                    creds.password != activeAccount.password ||
+                    creds.school != activeAccount.school ||
+                    creds.server != activeAccount.server
+                ) {
+                    dataStore.saveLoginCredentials(
+                        activeAccount.username,
+                        activeAccount.password,
+                        activeAccount.school,
+                        activeAccount.server
+                    )
+                }
+                login(
+                    username = activeAccount.username,
+                    password = activeAccount.password,
+                    school = activeAccount.school,
+                    server = activeAccount.server,
+                    schoolDisplayName = activeAccount.schoolName,
+                    schoolAddress = activeAccount.safeSchoolAddress
+                )
+            } else {
+                if (creds.username.isBlank()) return false
+                login(creds.username, creds.password, creds.school, creds.server)
+            }
             result is NetworkResult.Success
         } catch (_: Exception) { false }
     }

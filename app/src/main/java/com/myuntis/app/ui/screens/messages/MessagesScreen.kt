@@ -57,6 +57,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import com.myuntis.app.R
+import com.myuntis.app.data.notifications.DuckOverlayLayoutState
 import com.myuntis.app.data.network.NetworkResult
 import com.myuntis.app.data.notifications.NavRequests
 import com.myuntis.app.data.repository.BoardFileHelper
@@ -985,6 +986,13 @@ fun MessagesScreen(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 600.dp
+        val messagesFabVisible = isTablet || uiState.selectedMessage == null
+        LaunchedEffect(messagesFabVisible) {
+            DuckOverlayLayoutState.setMessagesFabVisible(messagesFabVisible)
+        }
+        DisposableEffect(Unit) {
+            onDispose { DuckOverlayLayoutState.setMessagesFabVisible(false) }
+        }
 
         if (isTablet) {
             Scaffold(

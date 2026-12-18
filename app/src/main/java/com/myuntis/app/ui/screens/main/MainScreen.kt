@@ -60,6 +60,7 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.myuntis.app.data.notifications.DuckOverlayLayoutState
 import com.myuntis.app.data.notifications.NavRequests
 import com.myuntis.app.ui.navigation.Screen
 import com.myuntis.app.ui.navigation.bottomNavItems
@@ -136,6 +137,13 @@ fun MainScreen(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useNavigationRail = maxWidth >= 600.dp
+
+        LaunchedEffect(useNavigationRail, currentDestination?.route) {
+            DuckOverlayLayoutState.setMainLayout(
+                useRail = useNavigationRail,
+                innerRoute = currentDestination?.route
+            )
+        }
 
         // On tablet, all rail items live inside innerNavController so the left NavigationRail stays visible.
         // On phone, the 5 bottom-bar tabs use innerNavController and secondary screens push to AppNavGraph.

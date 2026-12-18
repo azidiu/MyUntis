@@ -42,9 +42,18 @@ class NotificationScheduler @Inject constructor(
 
         val intervalMin = s.checkIntervalMinutes.coerceIn(5, 240)
         if (intervalMin < 15) {
-            // WorkManager periodic tasks have a 15-min floor; chain exact OneTime delays for 5/10 min.
-            wm.cancelUniqueWork(WORK_NAME)
+            // WorkManager periodic tasks have a 15-min floor; chain exact OneTime delays for 5/10 min
+            // and keep a 15-min periodic watchdog so OS cancellations can never kill the fast chain.
             scheduleFastCheck(intervalMin, replace = replaceInterval)
+            val watchdog = PeriodicWorkRequestBuilder<NotificationWorker>(15L, TimeUnit.MINUTES)
+                .setConstraints(online)
+                .setInputData(workDataOf(NotificationWorker.KEY_WATCHDOG to true))
+                .build()
+            wm.enqueueUniquePeriodicWork(
+                WORK_NAME,
+                if (replaceInterval) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
+                watchdog
+            )
         } else {
             wm.cancelUniqueWork(FAST_CHECK_WORK)
             val periodic = PeriodicWorkRequestBuilder<NotificationWorker>(
@@ -62,12 +71,12 @@ class NotificationScheduler @Inject constructor(
     }
 
     /** Schedules the next fast (<15 min) check if fast polling is active. */
-    suspend fun scheduleNextFastCheckIfNeeded() {
+    suspend fun scheduleNextFastCheckIfNeeded(replace: Boolean = true) {
         val s = dataStore.notificationSettings.first()
         if (!s.anyRemoteEnabled) return
         val intervalMin = s.checkIntervalMinutes.coerceIn(5, 240)
         if (intervalMin < 15) {
-            scheduleFastCheck(intervalMin, replace = true)
+            scheduleFastCheck(intervalMin, replace = replace)
         }
     }
 

@@ -89,11 +89,14 @@ fun LoginScreen(
             )
 
             uiState.showAccountPicker -> AccountPicker(
-                accounts     = uiState.accounts,
-                errorMessage = uiState.errorMessage,
-                onSelect     = viewModel::onAccountSelected,
-                onAdd        = viewModel::onAddAccount,
-                onRemove     = viewModel::onRemoveAccount
+                accounts               = uiState.accounts,
+                errorMessage           = uiState.errorMessage,
+                canResumeActiveAccount = uiState.canResumeActiveAccount,
+                activeAccountName      = uiState.activeAccountName,
+                onResumeActiveAccount  = viewModel::onResumeActiveAccount,
+                onSelect               = viewModel::onAccountSelected,
+                onAdd                  = viewModel::onAddAccount,
+                onRemove               = viewModel::onRemoveAccount
             )
 
             else -> LoginContent(
@@ -568,11 +571,18 @@ private fun SchoolResultItem(school: SchoolResult, onClick: () -> Unit) {
 private fun AccountPicker(
     accounts: List<SavedAccount>,
     errorMessage: String?,
+    canResumeActiveAccount: Boolean,
+    activeAccountName: String,
+    onResumeActiveAccount: () -> Unit,
     onSelect: (SavedAccount) -> Unit,
     onAdd: () -> Unit,
     onRemove: (SavedAccount) -> Unit
 ) {
     var toRemove by remember { mutableStateOf<SavedAccount?>(null) }
+
+    if (canResumeActiveAccount) {
+        BackHandler(onBack = onResumeActiveAccount)
+    }
 
     toRemove?.let { acc ->
         AlertDialog(
@@ -703,6 +713,23 @@ private fun AccountPicker(
             Icon(Icons.Outlined.Add, null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(8.dp))
             Text("Weiteres Konto hinzufügen")
+        }
+        if (canResumeActiveAccount) {
+            Spacer(Modifier.height(8.dp))
+            TextButton(
+                onClick = onResumeActiveAccount,
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                colors = ButtonDefaults.textButtonColors(contentColor = Color.White)
+            ) {
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    if (activeAccountName.isNotBlank()) "Angemeldet bleiben als $activeAccountName"
+                    else "Zurück zum aktiven Konto",
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
         Spacer(Modifier.height(24.dp))
     }

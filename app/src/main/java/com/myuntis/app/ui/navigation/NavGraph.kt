@@ -6,7 +6,9 @@ import androidx.compose.animation.fadeOut
 import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.SystemUpdate
 import androidx.compose.material3.AlertDialog
@@ -29,7 +31,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
+import com.myuntis.app.data.notifications.DuckOverlayLayoutState
+import com.myuntis.app.data.notifications.NavRequests
 import com.myuntis.app.data.repository.AppUpdateRepository
+import com.myuntis.app.ui.components.DuckCompanionOverlay
+import com.myuntis.app.ui.components.DuckOverlayViewModel
 import com.myuntis.app.ui.screens.board.BoardScreen
 import com.myuntis.app.ui.screens.classreg.ClassRegScreen
 import com.myuntis.app.ui.screens.exams.ExamsScreen
@@ -74,7 +80,8 @@ class AppUpdateViewModel @Inject constructor(
 // =============================================================
 @Composable
 fun AppNavGraph(
-    updateViewModel: AppUpdateViewModel = hiltViewModel()
+    updateViewModel: AppUpdateViewModel = hiltViewModel(),
+    duckViewModel: DuckOverlayViewModel = hiltViewModel()
 ) {
     val navController = rememberNavController()
     val currentBackStackEntry by navController.currentBackStackEntryAsState()
@@ -82,6 +89,23 @@ fun AppNavGraph(
     val updateState by updateViewModel.updateState.collectAsStateWithLifecycle()
     val showStartupPrompt by updateViewModel.showStartupPrompt.collectAsStateWithLifecycle()
     val uriHandler = LocalUriHandler.current
+
+    val duckEnabled by duckViewModel.duckEnabled.collectAsStateWithLifecycle()
+    val duckModelSource by duckViewModel.duckModelSource.collectAsStateWithLifecycle()
+    val duckAppearance by duckViewModel.duckAppearance.collectAsStateWithLifecycle()
+    val duckSkinOverride by duckViewModel.selectedSkinOverride.collectAsStateWithLifecycle()
+    val duckFaceOverride by duckViewModel.selectedFaceOverride.collectAsStateWithLifecycle()
+    val duckPreviewLoopAnimation by duckViewModel.duckPreviewLoopAnimation.collectAsStateWithLifecycle()
+    val duckBubbleOpen by duckViewModel.duckBubbleOpen.collectAsStateWithLifecycle()
+    val duckReplyText by duckViewModel.duckReplyText.collectAsStateWithLifecycle()
+    val duckOneShotAnimation by duckViewModel.duckOneShotAnimation.collectAsStateWithLifecycle()
+    val duckOneShotNonce by duckViewModel.duckOneShotNonce.collectAsStateWithLifecycle()
+
+    val useNavigationRail by DuckOverlayLayoutState.useNavigationRail.collectAsStateWithLifecycle()
+    val innerRoute by DuckOverlayLayoutState.innerRoute.collectAsStateWithLifecycle()
+    val homeworkNotesTabActive by DuckOverlayLayoutState.homeworkNotesTabActive.collectAsStateWithLifecycle()
+    val boardFabVisible by DuckOverlayLayoutState.boardFabVisible.collectAsStateWithLifecycle()
+    val messagesFabVisible by DuckOverlayLayoutState.messagesFabVisible.collectAsStateWithLifecycle()
 
     if (showStartupPrompt && updateState.updateAvailable && currentRoute != Screen.Login.route) {
         AlertDialog(
@@ -129,6 +153,7 @@ fun AppNavGraph(
         )
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     NavHost(
         navController = navController,
         // Always start at Login; LoginViewModel auto-navigates
@@ -205,5 +230,63 @@ fun AppNavGraph(
         composable(Screen.SchoolInfo.route) {
             SchoolInfoScreen(onBack = { navController.popBackStack() })
         }
+    }
+
+    if (duckEnabled && currentRoute != null && currentRoute != Screen.Login.route) {
+        val isOnMain = currentRoute == Screen.Main.route
+        val hasBottomNavBar = isOnMain && !useNavigationRail
+        val hasFab = when {
+            currentRoute == Screen.Board.route || (isOnMain && innerRoute == Screen.Board.route) ->
+                boardFabVisible
+            currentRoute == Screen.Messages.route || (isOnMain && innerRoute == Screen.Messages.route) ->
+                messagesFabVisible
+            isOnMain && innerRoute == Screen.Homework.route ->
+                homeworkNotesTabActive
+            else -> false
+        }
+        val bottomClearance = (if (hasBottomNavBar) 84.dp else 8.dp) + (if (hasFab) 76.dp else 0.dp)
+
+        val navigateFromDuck: (String) -> Unit = { targetRoute ->
+            val phoneInnerRoutes = setOf(
+                Screen.Dashboard.route,
+                Screen.Timetable.route,
+                Screen.Homework.route,
+                Screen.Grades.route,
+                Screen.Settings.route
+            )
+            if (useNavigationRail || targetRoute in phoneInnerRoutes) {
+                if (currentRoute != Screen.Main.route) {
+                    navController.popBackStack(Screen.Main.route, inclusive = false)
+                }
+                NavRequests.request(targetRoute)
+            } else if (currentRoute != targetRoute) {
+                navController.navigate(targetRoute) {
+                    popUpTo(Screen.Main.route) { saveState = false }
+                    launchSingleTop = true
+                }
+            }
+        }
+
+        DuckCompanionOverlay(
+            modelStorage = duckViewModel.duckModelStorage,
+            modelSource = duckModelSource,
+            appearance = duckAppearance,
+            selectedSkinOverride = duckSkinOverride,
+            selectedFaceOverride = duckFaceOverride,
+            selectedPreviewAnimation = duckPreviewLoopAnimation,
+            oneShotAnimation = duckOneShotAnimation,
+            oneShotNonce = duckOneShotNonce,
+            bubbleOpen = duckBubbleOpen,
+            replyText = duckReplyText,
+            bottomClearance = bottomClearance,
+            onTapDuck = duckViewModel::onTapDuck,
+            onOneShotFinished = duckViewModel::onDuckOneShotFinished,
+            onCloseBubble = duckViewModel::closeDuckBubble,
+            onSubmitCommand = { cmd -> duckViewModel.submitDuckCommand(cmd, navigateFromDuck) },
+            onSelectSkin = duckViewModel::selectSkinOverride,
+            onSelectFace = duckViewModel::selectFaceOverride,
+            onSelectAnimation = duckViewModel::selectTestAnimation
+        )
+    }
     }
 }

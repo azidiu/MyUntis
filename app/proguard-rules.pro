@@ -30,3 +30,7 @@
 # Kotlin Coroutines
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+
+# Google Filament (3D glTF / GLB)
+-dontwarn com.google.android.filament.**
+-keep class com.google.android.filament.** { *; }

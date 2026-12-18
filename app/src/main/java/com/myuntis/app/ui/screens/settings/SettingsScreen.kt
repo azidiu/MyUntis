@@ -11,6 +11,8 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -56,6 +58,8 @@ import com.myuntis.app.data.repository.ProfileRepository
 import com.myuntis.app.data.repository.SchoolInfoRepository
 import com.myuntis.app.data.repository.WeatherRepository
 import com.myuntis.app.data.repository.WeatherUiState
+import com.myuntis.app.domain.model.DuckFace
+import com.myuntis.app.domain.model.DuckPreset
 import com.myuntis.app.domain.model.PersonalizationSettings
 import com.myuntis.app.domain.model.ProfileGeneralData
 import com.myuntis.app.domain.model.SavedAccount
@@ -165,6 +169,18 @@ class SettingsViewModel @Inject constructor(
 
     fun setSeasonThemeEnabled(enabled: Boolean) {
         viewModelScope.launch { dataStore.setSeasonThemeEnabled(enabled) }
+    }
+
+    fun setDuckEnabled(enabled: Boolean) {
+        viewModelScope.launch { dataStore.setDuckEnabled(enabled) }
+    }
+
+    fun setDuckSkinOverride(preset: DuckPreset?) {
+        viewModelScope.launch { dataStore.setDuckSkinOverride(preset?.name) }
+    }
+
+    fun setDuckFaceOverride(face: DuckFace?) {
+        viewModelScope.launch { dataStore.setDuckFaceOverride(face?.name) }
     }
 
     fun moveDashboardTile(route: String, delta: Int) {
@@ -522,6 +538,9 @@ fun SettingsScreen(
                             onToggleWeather = viewModel::setWeatherThemeEnabled,
                             onRefreshWeather = viewModel::refreshWeather,
                             onToggleSeason = viewModel::setSeasonThemeEnabled,
+                            onToggleDuck = viewModel::setDuckEnabled,
+                            onSelectDuckSkin = viewModel::setDuckSkinOverride,
+                            onSelectDuckFace = viewModel::setDuckFaceOverride,
                             onToggleTilesExpanded = { tilesExpanded = !tilesExpanded },
                             onMoveTile = viewModel::moveDashboardTile,
                             onResetTileOrder = viewModel::resetDashboardTileOrder
@@ -595,6 +614,9 @@ fun SettingsScreen(
                         onToggleWeather = viewModel::setWeatherThemeEnabled,
                         onRefreshWeather = viewModel::refreshWeather,
                         onToggleSeason = viewModel::setSeasonThemeEnabled,
+                        onToggleDuck = viewModel::setDuckEnabled,
+                        onSelectDuckSkin = viewModel::setDuckSkinOverride,
+                        onSelectDuckFace = viewModel::setDuckFaceOverride,
                         onToggleTilesExpanded = { tilesExpanded = !tilesExpanded },
                         onMoveTile = viewModel::moveDashboardTile,
                         onResetTileOrder = viewModel::resetDashboardTileOrder
@@ -833,6 +855,9 @@ private fun PersonalizationSection(
     onToggleWeather: (Boolean) -> Unit,
     onRefreshWeather: () -> Unit,
     onToggleSeason: (Boolean) -> Unit,
+    onToggleDuck: (Boolean) -> Unit,
+    onSelectDuckSkin: (DuckPreset?) -> Unit,
+    onSelectDuckFace: (DuckFace?) -> Unit,
     onToggleTilesExpanded: () -> Unit,
     onMoveTile: (String, Int) -> Unit,
     onResetTileOrder: () -> Unit
@@ -949,6 +974,113 @@ private fun PersonalizationSection(
                     },
                     colors = ListItemDefaults.colors(containerColor = Color.Transparent)
                 )
+
+                HorizontalDivider(
+                    modifier = Modifier.padding(start = 56.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)
+                )
+
+                val selectedSkin = DuckPreset.fromStoredName(settings.duckSkinOverride)
+                val selectedFace = DuckFace.fromStoredName(settings.duckFaceOverride)
+                val duckSubtitle = when {
+                    !settings.duckEnabled ->
+                        "Aus · Kleiner 3D-Begleiter unten rechts (Wetter, Noten & Kurzbefehle)"
+                    selectedSkin != null || selectedFace != null ->
+                        buildList {
+                            add("Aktiv")
+                            selectedSkin?.let { add("Skin: ${it.displayLabel}") }
+                            selectedFace?.let { add("Gesicht: ${it.displayLabel}") }
+                        }.joinToString(" · ")
+                    else ->
+                        "Aktiv · Automatisch nach Wetter, Prüfungen & Noten"
+                }
+
+                ListItem(
+                    headlineContent = { Text("Plüsch-Ente (3D-Begleiter)") },
+                    supportingContent = {
+                        Text(
+                            duckSubtitle,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    leadingContent = {
+                        Icon(
+                            Icons.Outlined.Pets,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    },
+                    trailingContent = {
+                        Switch(
+                            checked = settings.duckEnabled,
+                            onCheckedChange = onToggleDuck,
+                            modifier = Modifier.testTag("duck_enabled_switch")
+                        )
+                    },
+                    colors = ListItemDefaults.colors(containerColor = Color.Transparent)
+                )
+
+                AnimatedVisibility(visible = settings.duckEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 56.dp, end = 16.dp, bottom = 12.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = "Skin / Outfit (zum Testen oder Automatisch)",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item {
+                                FilterChip(
+                                    selected = selectedSkin == null,
+                                    onClick = { onSelectDuckSkin(null) },
+                                    label = { Text("Automatisch") },
+                                    modifier = Modifier.testTag("duck_skin_auto")
+                                )
+                            }
+                            items(DuckPreset.entries) { preset ->
+                                FilterChip(
+                                    selected = selectedSkin == preset,
+                                    onClick = { onSelectDuckSkin(preset) },
+                                    label = { Text(preset.displayLabel) },
+                                    modifier = Modifier.testTag("duck_skin_${preset.name.lowercase()}")
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = "Gesichtsausdruck",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            item {
+                                FilterChip(
+                                    selected = selectedFace == null,
+                                    onClick = { onSelectDuckFace(null) },
+                                    label = { Text("Automatisch") },
+                                    modifier = Modifier.testTag("duck_face_auto")
+                                )
+                            }
+                            items(DuckFace.entries) { face ->
+                                FilterChip(
+                                    selected = selectedFace == face,
+                                    onClick = { onSelectDuckFace(face) },
+                                    label = { Text(face.displayLabel) },
+                                    modifier = Modifier.testTag("duck_face_${face.name.lowercase()}")
+                                )
+                            }
+                        }
+                    }
+                }
 
                 HorizontalDivider(
                     modifier = Modifier.padding(start = 56.dp),

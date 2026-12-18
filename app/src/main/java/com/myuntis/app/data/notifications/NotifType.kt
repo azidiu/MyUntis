@@ -95,3 +95,38 @@ object NavRequests {
     fun requestComposeMessage() { _openComposeMessage.value = true }
     fun consumeComposeMessage() { _openComposeMessage.value = false }
 }
+
+/** Tracks layout context across MainScreen and standalone screens for duck overlay clearance. */
+object DuckOverlayLayoutState {
+    private val _useNavigationRail = MutableStateFlow(false)
+    val useNavigationRail: StateFlow<Boolean> = _useNavigationRail
+
+    private val _innerRoute = MutableStateFlow<String?>(null)
+    val innerRoute: StateFlow<String?> = _innerRoute
+
+    private val _homeworkNotesTabActive = MutableStateFlow(false)
+    val homeworkNotesTabActive: StateFlow<Boolean> = _homeworkNotesTabActive
+
+    private val _boardFabVisible = MutableStateFlow(false)
+    val boardFabVisible: StateFlow<Boolean> = _boardFabVisible
+
+    private val _messagesFabVisible = MutableStateFlow(false)
+    val messagesFabVisible: StateFlow<Boolean> = _messagesFabVisible
+
+    fun setMainLayout(useRail: Boolean, innerRoute: String?) {
+        _useNavigationRail.value = useRail
+        _innerRoute.value = innerRoute
+    }
+
+    fun setHomeworkNotesTabActive(active: Boolean) {
+        _homeworkNotesTabActive.value = active
+    }
+
+    fun setBoardFabVisible(visible: Boolean) {
+        _boardFabVisible.value = visible
+    }
+
+    fun setMessagesFabVisible(visible: Boolean) {
+        _messagesFabVisible.value = visible
+    }
+}

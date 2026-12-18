@@ -23,8 +23,8 @@ android {
         applicationId = "com.aistudio.myuntis.kzmwpq"
         minSdk = 26
         targetSdk = 36
-        versionCode = 5
-        versionName = "1.1.0"
+        versionCode = 6
+        versionName = "1.1.1"
         val gitCommit = System.getenv("GITHUB_SHA")
             ?.trim()
             ?.replace("\"", "")
@@ -74,6 +74,10 @@ android {
         compose = true
         buildConfig = true
     }
+
+    androidResources {
+        noCompress += "glb"
+    }
 }
 
 dependencies {
@@ -109,6 +113,9 @@ dependencies {
     implementation(libs.coil.compose)
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.work.runtime.ktx)
+    implementation(libs.filament.android)
+    implementation(libs.filament.gltfio.android)
+    implementation(libs.filament.utils.android)
 
     testImplementation(libs.junit)
     debugImplementation(libs.androidx.ui.tooling)

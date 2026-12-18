@@ -42,11 +42,43 @@ data class LoginUiState(
     val accounts: List<SavedAccount>      = emptyList(),
     val showAccountPicker: Boolean        = false,
     val canGoBack: Boolean                = false,   // form → back to picker
+    val canResumeActiveAccount: Boolean   = false,
+    val activeAccountName: String         = "",
     // Status (true at start = splash until we know what to show)
     val isLoading: Boolean                = true,
     val errorMessage: String?             = null,
     val isLoginSuccessful: Boolean        = false
 )
+
+internal enum class StartupDestination {
+    OPEN_MAIN_DIRECTLY,
+    AUTO_LOGIN_ACTIVE_ACCOUNT,
+    AUTO_LOGIN_SINGLE_ACCOUNT,
+    SHOW_ACCOUNT_PICKER,
+    SHOW_ADD_ACCOUNT_FORM,
+    LEGACY_MIGRATION
+}
+
+internal fun resolveStartupAction(
+    intent: String,
+    accounts: List<SavedAccount>,
+    activeAccountId: String?,
+    isLoggedIn: Boolean,
+    hasSessionId: Boolean
+): StartupDestination {
+    val activeAccount = activeAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+    return when {
+        intent == "add" -> StartupDestination.SHOW_ADD_ACCOUNT_FORM
+        intent == "switch" && accounts.isNotEmpty() -> StartupDestination.SHOW_ACCOUNT_PICKER
+        isLoggedIn && activeAccount != null -> {
+            if (hasSessionId) StartupDestination.OPEN_MAIN_DIRECTLY
+            else StartupDestination.AUTO_LOGIN_ACTIVE_ACCOUNT
+        }
+        accounts.size == 1 -> StartupDestination.AUTO_LOGIN_SINGLE_ACCOUNT
+        accounts.size >= 2 -> StartupDestination.SHOW_ACCOUNT_PICKER
+        else -> StartupDestination.LEGACY_MIGRATION
+    }
+}
 
 @HiltViewModel
 class LoginViewModel @Inject constructor(
@@ -65,24 +97,58 @@ class LoginViewModel @Inject constructor(
     // ── What to show at start ────────────────────────────────
     private fun decideStartScreen() {
         viewModelScope.launch {
-            val intent   = dataStore.consumeLoginIntent()   // "", "switch" or "add"
-            val accounts = dataStore.accounts.first()
-            _uiState.update { it.copy(accounts = accounts) }
+            val intent          = dataStore.consumeLoginIntent()   // "", "switch" or "add"
+            val accounts        = dataStore.accounts.first()
+            val activeAccountId = dataStore.activeAccountId.first()
+            val isLoggedIn      = dataStore.isLoggedIn.first()
+            val sessionId       = dataStore.sessionId.first()
+            val activeAccount   = activeAccountId?.let { id -> accounts.firstOrNull { it.id == id } }
+            val canResumeActive = (intent == "switch" || intent == "add") && isLoggedIn && activeAccount != null
 
-            when {
-                intent == "add" ->
+            _uiState.update {
+                it.copy(
+                    accounts = accounts,
+                    canResumeActiveAccount = canResumeActive,
+                    activeAccountName = activeAccount?.displayName.orEmpty()
+                )
+            }
+
+            when (resolveStartupAction(
+                intent = intent,
+                accounts = accounts,
+                activeAccountId = activeAccountId,
+                isLoggedIn = isLoggedIn,
+                hasSessionId = !sessionId.isNullOrBlank()
+            )) {
+                StartupDestination.SHOW_ADD_ACCOUNT_FORM ->
                     _uiState.update {
                         it.copy(isLoading = false, showAccountPicker = false,
                             canGoBack = accounts.isNotEmpty())
                     }
 
-                (intent == "switch" && accounts.isNotEmpty()) || accounts.size >= 2 ->
+                StartupDestination.SHOW_ACCOUNT_PICKER ->
                     _uiState.update { it.copy(isLoading = false, showAccountPicker = true) }
 
-                accounts.size == 1 ->
+                StartupDestination.OPEN_MAIN_DIRECTLY -> {
+                    val acc = activeAccount!!
+                    val creds = dataStore.loginCredentials.first()
+                    if (creds.username != acc.username ||
+                        creds.password != acc.password ||
+                        creds.school != acc.school ||
+                        creds.server != acc.server
+                    ) {
+                        dataStore.saveLoginCredentials(acc.username, acc.password, acc.school, acc.server)
+                    }
+                    _uiState.update { it.copy(isLoading = false, isLoginSuccessful = true) }
+                }
+
+                StartupDestination.AUTO_LOGIN_ACTIVE_ACCOUNT ->
+                    doLogin(activeAccount!!)
+
+                StartupDestination.AUTO_LOGIN_SINGLE_ACCOUNT ->
                     doLogin(accounts.first())
 
-                else -> {
+                StartupDestination.LEGACY_MIGRATION -> {
                     // Old install (before multi-account): migrate saved credentials
                     val saved = if (!dataStore.isAccountsInitialized())
                         authRepository.getSavedCredentials() else null
@@ -170,13 +236,28 @@ class LoginViewModel @Inject constructor(
             )
         }
 
+    fun onResumeActiveAccount() {
+        if (_uiState.value.canResumeActiveAccount) {
+            _uiState.update { it.copy(isLoading = false, isLoginSuccessful = true, errorMessage = null) }
+        }
+    }
+
     fun onRemoveAccount(account: SavedAccount) {
         viewModelScope.launch {
             authRepository.removeAccount(account.id)
             val left = dataStore.accounts.first()
+            val stillLoggedIn = dataStore.isLoggedIn.first()
+            val activeId = dataStore.activeAccountId.first()
+            val activeAcc = activeId?.let { id -> left.firstOrNull { it.id == id } }
             _uiState.update {
-                it.copy(accounts = left, showAccountPicker = left.isNotEmpty(),
-                    canGoBack = false, errorMessage = null)
+                it.copy(
+                    accounts = left,
+                    showAccountPicker = left.isNotEmpty(),
+                    canGoBack = false,
+                    canResumeActiveAccount = stillLoggedIn && activeAcc != null,
+                    activeAccountName = activeAcc?.displayName.orEmpty(),
+                    errorMessage = null
+                )
             }
         }
     }

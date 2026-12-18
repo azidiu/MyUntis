@@ -84,6 +84,9 @@ class DataStoreManager @Inject constructor(
         private val KEY_WEATHER_THEME_ENABLED = booleanPreferencesKey("personalization_weather_enabled")
         private val KEY_SEASON_THEME_ENABLED = booleanPreferencesKey("personalization_season_enabled")
         private val KEY_DASHBOARD_TILE_ORDER = stringPreferencesKey("dashboard_tile_order_v1")
+        private val KEY_DUCK_ENABLED = booleanPreferencesKey("personalization_duck_enabled")
+        private val KEY_DUCK_SKIN_OVERRIDE = stringPreferencesKey("personalization_duck_skin_override")
+        private val KEY_DUCK_FACE_OVERRIDE = stringPreferencesKey("personalization_duck_face_override")
     }
 
     private fun notifKey(type: NotifType) = booleanPreferencesKey("notif_${type.key}")
@@ -728,7 +731,10 @@ class DataStoreManager @Inject constructor(
             PersonalizationSettings(
                 weatherEnabled = prefs[KEY_WEATHER_THEME_ENABLED] ?: false,
                 seasonEnabled = prefs[KEY_SEASON_THEME_ENABLED] ?: false,
-                dashboardTileOrder = order
+                dashboardTileOrder = order,
+                duckEnabled = prefs[KEY_DUCK_ENABLED] ?: false,
+                duckSkinOverride = prefs[KEY_DUCK_SKIN_OVERRIDE]?.takeIf { it.isNotBlank() },
+                duckFaceOverride = prefs[KEY_DUCK_FACE_OVERRIDE]?.takeIf { it.isNotBlank() }
             )
         }
 
@@ -738,6 +744,24 @@ class DataStoreManager @Inject constructor(
 
     suspend fun setSeasonThemeEnabled(enabled: Boolean) {
         dataStore.edit { it[KEY_SEASON_THEME_ENABLED] = enabled }
+    }
+
+    suspend fun setDuckEnabled(enabled: Boolean) {
+        dataStore.edit { it[KEY_DUCK_ENABLED] = enabled }
+    }
+
+    suspend fun setDuckSkinOverride(presetName: String?) {
+        dataStore.edit { prefs ->
+            if (presetName.isNullOrBlank()) prefs.remove(KEY_DUCK_SKIN_OVERRIDE)
+            else prefs[KEY_DUCK_SKIN_OVERRIDE] = presetName
+        }
+    }
+
+    suspend fun setDuckFaceOverride(faceName: String?) {
+        dataStore.edit { prefs ->
+            if (faceName.isNullOrBlank()) prefs.remove(KEY_DUCK_FACE_OVERRIDE)
+            else prefs[KEY_DUCK_FACE_OVERRIDE] = faceName
+        }
     }
 
     suspend fun setDashboardTileOrder(order: List<String>) {

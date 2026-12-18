@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.myuntis.app.R
+import com.myuntis.app.data.notifications.DuckOverlayLayoutState
 import com.myuntis.app.data.notifications.NavRequests
 import com.myuntis.app.domain.model.CustomNote
 import com.myuntis.app.domain.model.Homework
@@ -59,6 +60,14 @@ fun HomeworkScreen(viewModel: HomeworkViewModel = hiltViewModel()) {
 
     var showNoteDialog by remember { mutableStateOf(false) }
     var editingNote by remember { mutableStateOf<CustomNote?>(null) }
+
+    val notesFabVisible = uiState.activeTab == HomeworkTab.NOTES && !showNoteDialog
+    LaunchedEffect(notesFabVisible) {
+        DuckOverlayLayoutState.setHomeworkNotesTabActive(notesFabVisible)
+    }
+    DisposableEffect(Unit) {
+        onDispose { DuckOverlayLayoutState.setHomeworkNotesTabActive(false) }
+    }
 
     Box(modifier = Modifier.fillMaxSize()) {
         Column(modifier = Modifier.fillMaxSize()) {

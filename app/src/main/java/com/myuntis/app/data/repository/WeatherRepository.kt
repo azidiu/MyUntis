@@ -142,7 +142,7 @@ class WeatherRepository @Inject constructor(
                 dataStore.loginCredentials
             ) { personalization, activeId, accounts, creds ->
                 val acc = accounts.firstOrNull { it.id == activeId }
-                Triple(personalization.weatherEnabled, acc, creds)
+                Triple(personalization.weatherEnabled || personalization.duckEnabled, acc, creds)
             }.distinctUntilChanged().collect { (enabled, acc, creds) ->
                 if (!enabled) {
                     _weatherState.value = WeatherUiState()
@@ -165,8 +165,8 @@ class WeatherRepository @Inject constructor(
 
     fun refreshWeather() {
         scope.launch {
-            val enabled = dataStore.personalizationSettings.first().weatherEnabled
-            if (!enabled) return@launch
+            val personalization = dataStore.personalizationSettings.first()
+            if (!personalization.weatherEnabled && !personalization.duckEnabled) return@launch
             val activeId = dataStore.activeAccountId.first()
             val acc = dataStore.accounts.first().firstOrNull { it.id == activeId }
             val creds = dataStore.loginCredentials.first()
